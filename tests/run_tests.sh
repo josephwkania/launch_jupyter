@@ -98,6 +98,8 @@ export HOME="${WORK}/home"
 mkdir -p "${HOME}"
 export LJ_LOG_DIR="${WORK}/logs"
 unset LAUNCH_JUPYTER_CONFIG XDG_CONFIG_HOME XDG_STATE_HOME SLURM_JOB_ID 2>/dev/null || true
+# Sites with Lmod set BASH_ENV, which would replace the stand-in 'module'.
+unset BASH_ENV ENV 2>/dev/null || true
 
 LOG="${LJ_LOG_DIR}/jupyter-12345.log"
 
@@ -183,6 +185,12 @@ out=$(FAKE_SQUEUE="12345|jupyter|RUNNING|node001|1:00:00|2026-11-18T23:15:00" \
     FAKE_STDOUT="${LOG}" "${SCRIPT}" --list 2>&1)
 expect "--list tunnel uses the port Jupyter bound" "-L 9001:127.0.0.1:9001" "$out"
 export FAKE_LOG_CONTENT="  ssh -J me@login.example.org me@node001 -L 8888:127.0.0.1:8888 -N\n[I ServerApp] http://127.0.0.1:8888/lab?token=0123abcd\n"
+
+echo "== launcher: says when the job loaded a module"
+if [[ "$("${SCRIPT}" 2>&1)" != *"Loaded module"* ]]; then pass "no module note when none was loaded"
+else fail "module note shown though none was loaded" ""; fi
+out=$(FAKE_LOG_CONTENT="Loaded module soconda/stable (jupyter-lab was not on your PATH).\n${FAKE_LOG_CONTENT}" "${SCRIPT}" 2>&1)
+expect "launcher shows the module the job loaded" "Loaded module soconda/stable (jupyter-lab was not on your PATH)." "$out"
 
 echo "== launcher: placeholder text is not mistaken for the URL"
 export FAKE_LOG_CONTENT="2. Open the URL with the token that Jupyter prints below, using localhost\n"
@@ -291,6 +299,22 @@ if [[ "$jargs" != *"shutdown_no_activity_timeout"* ]]; then pass "idle shutdown 
 else fail "idle shutdown enabled by default" "$jargs"; fi
 perm=$(stat -c %a "${JOBLOG}")
 check "job log made private (600, got $perm)" "$perm" = 600
+
+echo "== job mode: loads the module when jupyter-lab is not on PATH"
+# A stand-in 'module' command whose load puts jupyter-lab on PATH.
+modbin="${WORK}/modbin"
+mkdir -p "${modbin}"
+mv "${FAKE}/jupyter-lab" "${modbin}/jupyter-lab"
+# PATH is limited so a real jupyter-lab (e.g. from the tester's own
+# environment) is not found instead.
+out=$(export MODBIN="${modbin}"
+    module() { [[ "$1" == load ]] && export PATH="${MODBIN}:${PATH}"; return 0; }
+    export -f module
+    PATH="${FAKE}:/usr/bin:/bin" SLURM_JOB_ID=12345 LJ_FROM_LAUNCHER=1 LJ_MODULE=test/jupyter LJ_MODULEPATH='' \
+    LJ_LOGIN_HOST=x LJ_IDLE_TIMEOUT=0 FAKE_STDOUT="${JOBLOG}" "${SCRIPT}" --job 2>&1); rc=$?
+mv "${modbin}/jupyter-lab" "${FAKE}/jupyter-lab"
+check "job mode runs jupyter-lab from the module" "$rc" -eq 0
+expect "job log says the module was loaded" "Loaded module test/jupyter (jupyter-lab was not on your PATH)." "$out"
 
 echo "== job mode: idle timeout"
 SLURM_JOB_ID=12345 LJ_FROM_LAUNCHER=1 LJ_MODULE='' LJ_MODULEPATH='' LJ_LOGIN_HOST=x \

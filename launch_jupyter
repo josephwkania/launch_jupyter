@@ -337,6 +337,8 @@ job_main() {
         set -eu
         command -v jupyter-lab >/dev/null 2>&1 \
             || die "jupyter-lab not found after 'module load ${LJ_MODULE}'"
+        # The launcher shows this line, so users know which Python they got.
+        echo "Loaded module ${LJ_MODULE} (jupyter-lab was not on your PATH)."
     fi
 
     local port node user login
@@ -591,6 +593,8 @@ launcher_main() {
         url=$(find_url "${log}")
         if [[ "${mode}" == jupyter && -n "${url}" ]]; then
             echo
+            line=$(grep -m1 '^Loaded module ' "${log}" 2>/dev/null || true)
+            [[ -n "${line}" ]] && bold "${line}"
             echo "1. On your local machine, open the tunnel (leave it running):"
             bold "   $(tunnel_cmd "${log}" "${url}")"
             echo "   Remove -N if you want a shell too."

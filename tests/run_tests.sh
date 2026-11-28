@@ -141,6 +141,7 @@ export FAKE_LOG_CONTENT="  ssh -J me@login.example.org me@node001 -L 8888:127.0.
 export FAKE_SQUEUE="RUNNING|None"
 out=$(FAKE_END=2026-11-18T23:15:42 "${SCRIPT}" -c 2 -m 4G -t 1:00:00 -p testpart 2>&1); rc=$?
 check "launcher exits 0 when Jupyter is ready" "$rc" -eq 0
+expect "reports what was requested" "Submitted job 12345: 2 CPUs, 4G, 1:00:00 on testpart" "$out"
 expect "prints the tunnel command" "ssh -J me@login.example.org me@node001" "$out"
 expect "prints the localhost URL" "http://localhost:8888/lab?token=0123abcd" "$out"
 expect "prints when the session ends" "Session ends at 2026-11-18 23:15 (time limit)" "$out"
@@ -227,10 +228,12 @@ expect "names the node to connect to" "enter node007" "$out"
 expect "job name is vscode" "--job-name=vscode" "$(cat "${FAKE_STATE}/sbatch_args")"
 
 echo "== --list"
-printf '  ssh -J me@login me@node001 -L 9000:127.0.0.1:9000 -N\n[I ServerApp] http://127.0.0.1:9000/lab?token=feed\n' >"${LOG}"
-out=$(FAKE_SQUEUE="12345|jupyter|RUNNING|node001|1:00:00|2026-11-18T23:15:00\n99|other|RUNNING|node002|2:00|2026-11-19T01:00:00" \
+printf 'Environment: /opt/envs/lab\n  ssh -J me@login me@node001 -L 9000:127.0.0.1:9000 -N\n[I ServerApp] http://127.0.0.1:9000/lab?token=feed\n' >"${LOG}"
+out=$(FAKE_SQUEUE="12345|jupyter|RUNNING|node001|1:00:00|2026-11-18T23:15:00|8|64G|jupyter\n99|other|RUNNING|node002|2:00|2026-11-19T01:00:00|1|1G|main" \
     FAKE_STDOUT="${LOG}" "${SCRIPT}" --list 2>&1)
 expect "--list shows the session" "Job 12345 (jupyter) running on node001" "$out"
+expect "--list shows the resources" "resources: 8 CPUs, 64G, partition jupyter" "$out"
+expect "--list shows the environment" "env:     /opt/envs/lab" "$out"
 expect "--list shows the URL" "http://localhost:9000/lab?token=feed" "$out"
 expect "--list shows the end time" "ends:    2026-11-18 23:15 (time limit)" "$out"
 if [[ "$out" != *"Job 99"* ]]; then pass "--list ignores other jobs"; else fail "--list showed an unrelated job" "$out"; fi
@@ -243,6 +246,8 @@ out=$(FAKE_SQUEUE="12345|jupyter|RUNNING|node001|1-00:30:00|2026-11-19T23:15:00"
     FAKE_STDOUT="${LOG}" "${SCRIPT}" --list 2>&1)
 if [[ "$out" != *" min)"* ]]; then pass "--list reads days in the time left"
 else fail "--list misread a time left with days" "$out"; fi
+out=$(FAKE_SQUEUE="12345|jupyter|PENDING||1:00:00|N/A|1|2G|jupyter,main" "${SCRIPT}" --list 2>&1)
+expect "--list says 1 CPU, not 1 CPUs" "resources: 1 CPU, 2G, partition jupyter,main" "$out"
 out=$(FAKE_SQUEUE="" "${SCRIPT}" --list 2>&1)
 expect "--list with nothing running" "No running jupyter or vscode sessions" "$out"
 

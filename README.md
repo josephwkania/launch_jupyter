@@ -44,7 +44,8 @@ launch_jupyter [options] [-- extra sbatch options]
 - **Stopping:** `launch_jupyter --stop` (or `scancel <jobid>`). Ctrl-C while
   waiting offers to cancel. The session's end time (its time limit) is printed
   when it starts and by `--list`.
-- **Lost the URL?** `launch_jupyter --list`.
+- **Lost the URL?** `launch_jupyter --list` shows each session's resources,
+  environment, tunnel command and URL.
 
 ## Using your own environment
 

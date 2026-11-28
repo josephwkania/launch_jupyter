@@ -406,11 +406,16 @@ tunnel_cmd() {
         | sed -E "s/^\s*//; s/-L [0-9]+:127\.0\.0\.1:[0-9]+/-L ${port}:127.0.0.1:${port}/" || true
 }
 
-# The user's jupyter and vscode jobs, one "jobid|name|state|node|left|end"
-# line each.
+# The user's jupyter and vscode jobs, one
+# "jobid|name|state|node|left|end|cpus|mem|partition" line each.
 my_sessions() {
-    squeue -h -u "$(id -un)" -o '%i|%j|%T|%N|%L|%e' 2>/dev/null \
+    squeue -h -u "$(id -un)" -o '%i|%j|%T|%N|%L|%e|%C|%m|%P' 2>/dev/null \
         | awk -F'|' '$2 == "jupyter" || $2 == "vscode"' || true
+}
+
+# "1 CPU" / "8 CPUs".
+cpus_text() {
+    if [[ "$1" == 1 ]]; then echo "1 CPU"; else echo "$1 CPUs"; fi
 }
 
 # Cancel one session (by job ID, or the only one), or all of them.
@@ -454,12 +459,15 @@ stop_sessions() {
 
 # Show the user's running sessions with their connection details.
 list_sessions() {
-    local found=0 jobid name state node left end log url ssh_cmd mins
-    while IFS='|' read -r jobid name state node left end; do
+    local found=0 jobid name state node left end cpus mem part log url ssh_cmd mins env
+    while IFS='|' read -r jobid name state node left end cpus mem part; do
         [[ -n "${jobid}" ]] || continue
         found=1
         log=$(job_log_path "${jobid}")
         echo "Job ${jobid} (${name}) ${state,,} on ${node:-?}, time left ${left}"
+        if [[ -n "${cpus}" ]]; then
+            echo "  resources: $(cpus_text "${cpus}"), ${mem}, partition ${part}"
+        fi
         if [[ "${end:-}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]]; then
             end="${end/T/ }"
             mins=$(minutes_left "${left}")
@@ -477,6 +485,8 @@ list_sessions() {
         else
             url=$(find_url "${log}")
             ssh_cmd=$(tunnel_cmd "${log}" "${url}")
+            env=$(grep -m1 '^Environment: ' "${log}" 2>/dev/null | sed 's/^Environment: //' || true)
+            [[ -n "${env}" ]] && echo "  env:     ${env}"
             [[ -n "${ssh_cmd}" ]] && bold "  tunnel:  ${ssh_cmd}"
             [[ -n "${url}" ]] && bold "  browser: ${url}"
         fi
@@ -565,7 +575,7 @@ launcher_main() {
     jobid="${submit%%;*}"
     local log="${LJ_LOG_DIR}/jupyter-${jobid}.log"
 
-    echo "Submitted job ${jobid}: ${LJ_CPUS} CPUs, ${LJ_MEM}, ${LJ_TIME} on ${LJ_PARTITION}"
+    echo "Submitted job ${jobid}: $(cpus_text "${LJ_CPUS}"), ${LJ_MEM}, ${LJ_TIME} on ${LJ_PARTITION}"
     echo "Log: ${log}"
 
     # shellcheck disable=SC2064

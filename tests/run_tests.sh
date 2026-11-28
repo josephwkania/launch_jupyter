@@ -172,6 +172,18 @@ echo "== launcher: extra sbatch options after --"
 out=$("${SCRIPT}" -- --account=proj 2>&1)
 expect "passes options after --" "--account=proj" "$(cat "${FAKE_STATE}/sbatch_args")"
 
+echo "== launcher: Jupyter moved to another port"
+# The port pick_port chose (8888) was taken before Jupyter bound it, so
+# Jupyter moved to 8889; the tunnel must follow the URL, not the header.
+export FAKE_LOG_CONTENT="  ssh -J me@login.example.org me@node001 -L 8888:127.0.0.1:8888 -N\n[I ServerApp] http://127.0.0.1:8889/lab?token=0123abcd\n"
+out=$("${SCRIPT}" 2>&1)
+expect "tunnel uses the port Jupyter bound" "me@node001 -L 8889:127.0.0.1:8889 -N" "$out"
+printf '  ssh -J me@login me@node001 -L 9000:127.0.0.1:9000 -N\n[I ServerApp] http://127.0.0.1:9001/lab?token=feed\n' >"${LOG}"
+out=$(FAKE_SQUEUE="12345|jupyter|RUNNING|node001|1:00:00|2026-11-18T23:15:00" \
+    FAKE_STDOUT="${LOG}" "${SCRIPT}" --list 2>&1)
+expect "--list tunnel uses the port Jupyter bound" "-L 9001:127.0.0.1:9001" "$out"
+export FAKE_LOG_CONTENT="  ssh -J me@login.example.org me@node001 -L 8888:127.0.0.1:8888 -N\n[I ServerApp] http://127.0.0.1:8888/lab?token=0123abcd\n"
+
 echo "== launcher: placeholder text is not mistaken for the URL"
 export FAKE_LOG_CONTENT="2. Open the URL with the token that Jupyter prints below, using localhost\n"
 export FAKE_SQUEUE="RUNNING|None"

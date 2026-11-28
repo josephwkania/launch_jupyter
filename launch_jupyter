@@ -25,7 +25,7 @@
 
 set -euo pipefail
 
-LJ_VERSION="1.3.2"
+LJ_VERSION="1.3.3"
 PROG="launch_jupyter"
 
 die() {
@@ -355,7 +355,8 @@ Environment: ${CONDA_PREFIX:-$(dirname "$(dirname "$(command -v jupyter-lab)")")
   Remove -N if you want a shell too.
 
 2. Open the URL with the token that Jupyter prints below, using localhost
-   in place of 127.0.0.1 (port ${port}).
+   in place of 127.0.0.1 (port ${port}; if the URL shows another port,
+   use that in the tunnel).
 
 $(end_line "${SLURM_JOB_ID}")
 Stop the job when finished: scancel ${SLURM_JOB_ID}
@@ -390,6 +391,17 @@ find_url() {
     # token auth off). The job's own header deliberately contains no URL.
     grep -oE 'http://(127\.0\.0\.1|localhost):[0-9]+/lab(\?token=[0-9a-f]+)?' "$1" 2>/dev/null \
         | head -n1 | sed 's#http://127\.0\.0\.1:#http://localhost:#' || true
+}
+
+# The tunnel command from the job's log header, with the port Jupyter actually
+# bound (from its URL $2). Jupyter moves to the next free port if the one
+# pick_port chose was taken before it started.
+tunnel_cmd() {
+    local log="$1" url="$2" port
+    port="${url#http://localhost:}"
+    port="${port%%/*}"
+    grep -m1 -E '^\s+ssh -J ' "${log}" 2>/dev/null \
+        | sed -E "s/^\s*//; s/-L [0-9]+:127\.0\.0\.1:[0-9]+/-L ${port}:127.0.0.1:${port}/" || true
 }
 
 # The user's jupyter and vscode jobs, one "jobid|name|state|node|left|end"
@@ -461,8 +473,8 @@ list_sessions() {
         elif [[ "${name}" == vscode ]]; then
             echo "  VS Code: Remote-SSH: Connect to Host... and enter ${node}"
         else
-            ssh_cmd=$(grep -E '^\s+ssh -J ' "${log}" 2>/dev/null | head -n1 | sed 's/^\s*//' || true)
             url=$(find_url "${log}")
+            ssh_cmd=$(tunnel_cmd "${log}" "${url}")
             [[ -n "${ssh_cmd}" ]] && bold "  tunnel:  ${ssh_cmd}"
             [[ -n "${url}" ]] && bold "  browser: ${url}"
         fi
@@ -579,12 +591,9 @@ launcher_main() {
         url=$(find_url "${log}")
         if [[ "${mode}" == jupyter && -n "${url}" ]]; then
             echo
-            grep -E '^\s+ssh -J ' "${log}" | head -n1 | sed 's/^\s*//' | {
-                read -r ssh_cmd
-                echo "1. On your local machine, open the tunnel (leave it running):"
-                bold "   ${ssh_cmd}"
-                echo "   Remove -N if you want a shell too."
-            }
+            echo "1. On your local machine, open the tunnel (leave it running):"
+            bold "   $(tunnel_cmd "${log}" "${url}")"
+            echo "   Remove -N if you want a shell too."
             echo "2. Then open in your browser:"
             bold "   ${url}"
             echo

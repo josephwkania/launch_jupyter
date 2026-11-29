@@ -84,6 +84,21 @@ for a in "$@"; do case "$a" in --port=*) port="${a#--port=}" ;; esac; done
 echo "[I ServerApp] http://127.0.0.1:${port}/lab?token=abc123def456"
 EOF
 
+# code-server: records its arguments and config (and the config's
+# permissions), then prints the line code-server logs once it is listening.
+cat >"${FAKE}/code-server" <<'EOF'
+#!/bin/bash
+echo "$@" >"${FAKE_STATE}/code_server_args"
+conf=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in --config) conf="$2"; shift 2 ;; *) shift ;; esac
+done
+cp "${conf}" "${FAKE_STATE}/code_server_config"
+stat -c %a "${conf}" >"${FAKE_STATE}/code_server_config_mode"
+port=$(sed -n 's/^bind-addr: 127\.0\.0\.1://p' "${conf}")
+echo "[info] HTTP server listening on http://127.0.0.1:${port}/"
+EOF
+
 scancel_log="${FAKE_STATE}/scancel"
 cat >"${FAKE}/scancel" <<EOF
 #!/bin/bash
@@ -216,6 +231,23 @@ expect "sbatch failure is reported" "sbatch failed" "$out"
 echo "== launcher: no jupyter-lab and no module"
 out=$(PATH="${FAKE}:/usr/bin:/bin" bash -c "mv '${FAKE}/jupyter-lab' '${FAKE}/jl.off'; '${SCRIPT}' 2>&1; echo rc=\$?; mv '${FAKE}/jl.off' '${FAKE}/jupyter-lab'")
 expect "refuses without jupyter-lab or a module" "jupyter-lab is not on PATH and no module is configured" "$out"
+check "nothing submitted without jupyter-lab" "$(grep -c 'rc=1' <<<"$out")" -eq 1
+
+echo "== launcher: no code-server and no module"
+rm -f "${FAKE_STATE}/sbatch_args"
+out=$(PATH="${FAKE}:/usr/bin:/bin" bash -c "mv '${FAKE}/code-server' '${FAKE}/cs.off'; '${SCRIPT}' --code-server 2>&1; echo rc=\$?; mv '${FAKE}/cs.off' '${FAKE}/code-server'")
+expect "refuses without code-server or a module" "code-server is not on PATH and no module is configured; install it" "$out"
+expect "exits non-zero without code-server" "rc=1" "$out"
+check "nothing submitted without code-server" ! -e "${FAKE_STATE}/sbatch_args"
+
+echo "== launcher: code-server"
+out=$(FAKE_LOG_CONTENT="Environment: /opt/cs\n  ssh -J me@login.example.org me@node001 -L 8890:127.0.0.1:8890 -N\nPassword: 0123abcd\n[info] HTTP server listening on http://127.0.0.1:8890/\n" \
+    "${SCRIPT}" --code-server 2>&1); rc=$?
+check "--code-server exits 0 when ready" "$rc" -eq 0
+expect "job name is code-server" "--job-name=code-server" "$(cat "${FAKE_STATE}/sbatch_args")"
+expect "code-server tunnel command" "me@node001 -L 8890:127.0.0.1:8890 -N" "$out"
+expect "code-server URL" "http://localhost:8890/" "$out"
+expect "code-server password" "password: 0123abcd" "$out"
 
 echo "== launcher: VS Code"
 export FAKE_LOG_CONTENT="VS Code session ready on node007\n"
@@ -249,7 +281,16 @@ else fail "--list misread a time left with days" "$out"; fi
 out=$(FAKE_SQUEUE="12345|jupyter|PENDING||1:00:00|N/A|1|2G|jupyter,main" "${SCRIPT}" --list 2>&1)
 expect "--list says 1 CPU, not 1 CPUs" "resources: 1 CPU, 2G, partition jupyter,main" "$out"
 out=$(FAKE_SQUEUE="" "${SCRIPT}" --list 2>&1)
-expect "--list with nothing running" "No running jupyter or vscode sessions" "$out"
+expect "--list with nothing running" "No running sessions" "$out"
+printf '  ssh -J me@login me@node001 -L 9000:127.0.0.1:9000 -N\n' >"${LOG}"
+out=$(FAKE_SQUEUE="12345|jupyter|RUNNING|node001|1:00:00|N/A" FAKE_STDOUT="${LOG}" "${SCRIPT}" --list 2>&1)
+expect "--list keeps the header port before Jupyter is up" "-L 9000:127.0.0.1:9000 -N" "$out"
+printf 'Environment: /opt/cs\n  ssh -J me@login me@node001 -L 9100:127.0.0.1:9100 -N\nPassword: beef\n[info] HTTP server listening on http://127.0.0.1:9100/\n' >"${LOG}"
+out=$(FAKE_SQUEUE="12345|code-server|RUNNING|node001|1:00:00|N/A|8|64G|jupyter" \
+    FAKE_STDOUT="${LOG}" "${SCRIPT}" --list 2>&1)
+expect "--list shows a code-server session" "Job 12345 (code-server) running on node001" "$out"
+expect "--list shows the code-server URL" "browser: http://localhost:9100/" "$out"
+expect "--list shows the code-server password" "password: beef" "$out"
 
 echo "== --stop"
 rm -f "${scancel_log}"
@@ -272,7 +313,7 @@ expect "--stop JOBID cancels that session" "Stopped job 12346 (vscode)" "$out"
 rm -f "${scancel_log}"
 out=$(FAKE_SQUEUE="${two}\n99|other|RUNNING|node002|2:00|N/A" "${SCRIPT}" --stop 99 2>&1); rc=$?
 check "--stop refuses a job that is not a session" "$rc" -ne 0
-expect "--stop explains the refusal" "job 99 is not one of your jupyter or vscode sessions" "$out"
+expect "--stop explains the refusal" "job 99 is not one of your sessions" "$out"
 check "--stop did not cancel job 99" ! -e "${scancel_log}"
 
 out=$("${SCRIPT}" --stop abc 2>&1)
@@ -286,7 +327,7 @@ check "--stop-all called scancel twice" "$(wc -l <"${scancel_log}")" -eq 2
 
 out=$(FAKE_SQUEUE="" "${SCRIPT}" --stop 2>&1); rc=$?
 check "--stop with nothing running exits 0" "$rc" -eq 0
-expect "--stop with nothing running says so" "No running jupyter or vscode sessions" "$out"
+expect "--stop with nothing running says so" "No running sessions" "$out"
 
 echo "== job mode: Jupyter"
 JOBLOG="${WORK}/job.log"
@@ -320,6 +361,33 @@ out=$(export MODBIN="${modbin}"
 mv "${modbin}/jupyter-lab" "${FAKE}/jupyter-lab"
 check "job mode runs jupyter-lab from the module" "$rc" -eq 0
 expect "job log says the module was loaded" "Loaded module test/jupyter (jupyter-lab was not on your PATH)." "$out"
+
+echo "== job mode: code-server"
+out=$(SLURM_JOB_ID=12345 LJ_FROM_LAUNCHER=1 LJ_MODE=code-server LJ_MODULE='' LJ_MODULEPATH='' \
+    LJ_LOGIN_HOST=login.example.org FAKE_STDOUT="${JOBLOG}" TMPDIR="${WORK}" \
+    "${SCRIPT}" --job 2>&1); rc=$?
+check "job mode runs code-server" "$rc" -eq 0
+expect "code-server job header" "(code-server)" "$out"
+expect "code-server job has the ssh tunnel" "ssh -J ${USER:-$(id -un)}@login.example.org" "$out"
+pw=$(sed -n 's/^Password: //p' <<<"$out")
+check "random 48-character password (got ${#pw})" "${#pw}" -eq 48
+csconf=$(cat "${FAKE_STATE}/code_server_config")
+expect "code-server binds to 127.0.0.1 only" "bind-addr: 127.0.0.1:" "$csconf"
+expect "code-server uses password auth" "auth: password" "$csconf"
+expect "code-server gets the printed password" "password: ${pw}" "$csconf"
+check "code-server config is private" "$(cat "${FAKE_STATE}/code_server_config_mode")" = 600
+if compgen -G "${WORK}/launch_jupyter-code-server.*" >/dev/null; then
+    fail "code-server config left behind" "$(ls "${WORK}"/launch_jupyter-code-server.*)"
+else pass "code-server config removed when the job ends"; fi
+expect "code-server telemetry off" "--disable-telemetry" "$(cat "${FAKE_STATE}/code_server_args")"
+
+echo "== job mode: code-server missing"
+out=$(PATH="${FAKE}:/usr/bin:/bin" bash -c "mv '${FAKE}/code-server' '${FAKE}/cs.off'
+    SLURM_JOB_ID=12345 LJ_FROM_LAUNCHER=1 LJ_MODE=code-server LJ_MODULE='' LJ_MODULEPATH='' \
+    LJ_LOGIN_HOST=x FAKE_STDOUT='${JOBLOG}' '${SCRIPT}' --job 2>&1; echo rc=\$?
+    mv '${FAKE}/cs.off' '${FAKE}/code-server'")
+expect "job explains code-server is missing" "code-server is not on PATH and no module is configured (set LJ_CODE_SERVER_MODULE or use -M)" "$out"
+expect "job fails without code-server" "rc=1" "$out"
 
 echo "== job mode: idle timeout"
 SLURM_JOB_ID=12345 LJ_FROM_LAUNCHER=1 LJ_MODULE='' LJ_MODULEPATH='' LJ_LOGIN_HOST=x \

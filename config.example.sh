@@ -31,6 +31,11 @@
 # LJ_MODULEPATH=/opt/modulefiles
 # LJ_MODULE=python/jupyter
 
+# --code-server mode (optional): module that provides code-server, loaded
+# when code-server is not already on the user's PATH. Uses LJ_MODULEPATH too.
+# Default: none (users need code-server in their own environment).
+# LJ_CODE_SERVER_MODULE=code-server
+
 # Where launcher-mode job logs go. Default: ~/.local/state/launch_jupyter
 # LJ_LOG_DIR="$HOME/.local/state/launch_jupyter"
 

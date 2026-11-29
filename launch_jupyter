@@ -25,7 +25,7 @@
 
 set -euo pipefail
 
-LJ_VERSION="1.3.3"
+LJ_VERSION="1.4.0"
 PROG="launch_jupyter"
 
 die() {
@@ -57,26 +57,31 @@ with --vscode, hold a compute node for a VS Code Remote-SSH session.
 Options:
       --vscode          Hold a node for VS Code Remote-SSH instead of
                         starting Jupyter
+      --code-server     Start code-server (VS Code in the browser) instead of
+                        Jupyter; needs code-server installed (optional)
   -c, --cpus N          CPUs for the job              (default: ${LJ_CPUS})
   -m, --mem SIZE        Memory, e.g. 32G              (default: ${LJ_MEM})
   -t, --time TIME       Time limit, e.g. 4:00:00      (default: ${LJ_TIME})
   -p, --partition LIST  Slurm partition(s)            (default: ${LJ_PARTITION})
-  -M, --module NAME     Module to load if jupyter-lab is not already on PATH
-                                                      (default: ${LJ_MODULE:-none})
+  -M, --module NAME     Module to load if jupyter-lab (or code-server) is not
+                        already on PATH               (default: ${LJ_MODULE:-none})
   -w, --wait SECONDS    How long to wait for Jupyter to start (default: ${LJ_WAIT})
   -i, --idle-timeout MIN
                         Stop Jupyter (and end the job) after MIN minutes with
-                        no activity; 0 turns this off (default: ${LJ_IDLE_TIMEOUT})
+                        no activity; 0 turns this off. Jupyter only
+                                                      (default: ${LJ_IDLE_TIMEOUT})
   -l, --list            Show your running sessions and how to connect to them
   -s, --stop [JOBID]    Stop a session (the only one, if JOBID is left out)
-      --stop-all        Stop all your jupyter and vscode sessions
+      --stop-all        Stop all your sessions
   -h, --help           Show this help
   -V, --version         Show the version
 
 Anything after '--' is passed to sbatch unchanged, e.g. -- --account=myproj
 
 If jupyter-lab is on your PATH (for example, an activated conda env), the job
-uses that environment. Otherwise it loads the module above.
+uses that environment. Otherwise it loads the module above. With
+--code-server, the same applies to code-server, and the module defaults to
+LJ_CODE_SERVER_MODULE.
 
 The script can also be submitted directly: 'sbatch ${PROG}' (or
 'sbatch ${PROG} --vscode'). The connection details are then written to
@@ -133,6 +138,7 @@ load_config() {
     : "${LJ_TIME:=12:00:00}"
     : "${LJ_MODULEPATH:=}"
     : "${LJ_MODULE:=}"
+    : "${LJ_CODE_SERVER_MODULE:=}"
     : "${LJ_LOGIN_HOST:=}"
     : "${LJ_SSH_HOST_PATTERN:=}"
     : "${LJ_LOG_DIR:=${XDG_STATE_HOME:-$HOME/.local/state}/launch_jupyter}"
@@ -201,6 +207,24 @@ init_modules() {
         fi
     done
     type module >/dev/null 2>&1
+}
+
+# Make sure command $1 is on PATH, loading LJ_MODULE if it is not. $2 names
+# the setting for that module, for the error message.
+ensure_command() {
+    local cmd="$1" setting="$2"
+    command -v "${cmd}" >/dev/null 2>&1 && return 0
+    [[ -n "${LJ_MODULE}" ]] \
+        || die "${cmd} is not on PATH and no module is configured (set ${setting} or use -M)"
+    init_modules || die "cannot find the 'module' command on $(hostname -s)"
+    set +eu
+    [[ -n "${LJ_MODULEPATH}" ]] && module use "${LJ_MODULEPATH}"
+    module load "${LJ_MODULE}"
+    set -eu
+    command -v "${cmd}" >/dev/null 2>&1 \
+        || die "${cmd} not found after 'module load ${LJ_MODULE}'"
+    # The launcher shows this line, so users know which environment they got.
+    echo "Loaded module ${LJ_MODULE} (${cmd} was not on your PATH)."
 }
 
 # Find the directory of the original script when running as a batch job
@@ -297,20 +321,67 @@ EOF
     # sleep lets the TERM trap run straight away.
     sleep infinity &
     LJ_HOLD_PID=$!
-    trap 'kill "${LJ_HOLD_PID}" 2>/dev/null; stop_vscode_server' EXIT
+    trap 'kill "${LJ_HOLD_PID}" 2>/dev/null || true; stop_vscode_server' EXIT
+    wait "${LJ_HOLD_PID}"
+}
+
+# Start code-server (VS Code in the browser) on 127.0.0.1 with a random
+# password. Its settings come from a private config file written here, so a
+# user's own code-server config (e.g. auth: none) cannot weaken them.
+code_server_job() {
+    ensure_command code-server LJ_CODE_SERVER_MODULE
+
+    local port node user login password
+    port=$(pick_port) || die "could not find a free port on $(hostname -s)"
+    node=$(hostname -s)
+    user=$(id -un)
+    login="${LJ_LOGIN_HOST:-${SLURM_SUBMIT_HOST:-$(hostname -f)}}"
+    password=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+    LJ_CS_CONFIG=$(umask 077 && mktemp "${TMPDIR:-/tmp}/launch_jupyter-code-server.XXXXXX")
+    trap 'rm -f "${LJ_CS_CONFIG}"' EXIT
+    printf 'bind-addr: 127.0.0.1:%s\nauth: password\npassword: %s\ncert: false\n' \
+        "${port}" "${password}" >"${LJ_CS_CONFIG}"
+
+    cat <<EOF
+==================== ${PROG} ${LJ_VERSION} (code-server) ====================
+Job ${SLURM_JOB_ID} on ${node}, port ${port}
+Environment: $(dirname "$(dirname "$(command -v code-server)")")
+
+1. On your local machine, open the tunnel (leave it running):
+  ssh -J ${user}@${login} ${user}@${node} -L ${port}:127.0.0.1:${port} -N
+  Remove -N if you want a shell too.
+
+2. Open http://localhost:${port}/ and log in with this password:
+Password: ${password}
+
+$(end_line "${SLURM_JOB_ID}")
+Stop the job when finished: scancel ${SLURM_JOB_ID}
+========================================================================
+EOF
+
+    # Stop code-server and remove its config however the job ends.
+    trap 'exit 0' TERM INT
+    code-server --config "${LJ_CS_CONFIG}" --disable-telemetry --disable-update-check \
+        "${SLURM_SUBMIT_DIR:-${HOME}}" &
+    LJ_HOLD_PID=$!
+    trap 'kill "${LJ_HOLD_PID}" 2>/dev/null || true; rm -f "${LJ_CS_CONFIG}"' EXIT
     wait "${LJ_HOLD_PID}"
 }
 
 job_main() {
     local arg
     for arg in "$@"; do
-        [[ "${arg}" == --vscode ]] && LJ_MODE=vscode
+        if [[ "${arg}" == --vscode ]]; then LJ_MODE=vscode; fi
+        if [[ "${arg}" == --code-server ]]; then LJ_MODE=code-server; fi
     done
 
     # When started by the launcher, everything is already resolved and
     # exported. When submitted with plain sbatch, read the config here.
     if [[ -z "${LJ_FROM_LAUNCHER:-}" ]]; then
         load_config "$(job_script_dir)"
+        if [[ "${LJ_MODE:-jupyter}" == code-server ]]; then
+            LJ_MODULE="${LJ_CODE_SERVER_MODULE}"
+        fi
     fi
 
     # The log will hold Jupyter's access token. Make it private to the user,
@@ -322,24 +393,12 @@ job_main() {
         chmod 600 "${log}" || die "could not make ${log} private; not starting"
     fi
 
-    if [[ "${LJ_MODE:-jupyter}" == vscode ]]; then
-        vscode_job
-        return
-    fi
+    case "${LJ_MODE:-jupyter}" in
+        vscode) vscode_job; return ;;
+        code-server) code_server_job; return ;;
+    esac
 
-    if ! command -v jupyter-lab >/dev/null 2>&1; then
-        [[ -n "${LJ_MODULE}" ]] \
-            || die "jupyter-lab is not on PATH and no module is configured (set LJ_MODULE or use -M)"
-        init_modules || die "cannot find the 'module' command on $(hostname -s)"
-        set +eu
-        [[ -n "${LJ_MODULEPATH}" ]] && module use "${LJ_MODULEPATH}"
-        module load "${LJ_MODULE}"
-        set -eu
-        command -v jupyter-lab >/dev/null 2>&1 \
-            || die "jupyter-lab not found after 'module load ${LJ_MODULE}'"
-        # The launcher shows this line, so users know which Python they got.
-        echo "Loaded module ${LJ_MODULE} (jupyter-lab was not on your PATH)."
-    fi
+    ensure_command jupyter-lab LJ_MODULE
 
     local port node user login
     port=$(pick_port) || die "could not find a free port on $(hostname -s)"
@@ -399,18 +458,33 @@ find_url() {
 # bound (from its URL $2). Jupyter moves to the next free port if the one
 # pick_port chose was taken before it started.
 tunnel_cmd() {
-    local log="$1" url="$2" port
+    local log="$1" url="$2" port line
     port="${url#http://localhost:}"
     port="${port%%/*}"
-    grep -m1 -E '^\s+ssh -J ' "${log}" 2>/dev/null \
-        | sed -E "s/^\s*//; s/-L [0-9]+:127\.0\.0\.1:[0-9]+/-L ${port}:127.0.0.1:${port}/" || true
+    line=$(grep -m1 -E '^\s+ssh -J ' "${log}" 2>/dev/null | sed -E 's/^\s*//' || true)
+    # Before the server is up there is no URL yet: keep the header's port.
+    if [[ "${port}" =~ ^[0-9]+$ ]]; then
+        line=$(sed -E "s/-L [0-9]+:127\.0\.0\.1:[0-9]+/-L ${port}:127.0.0.1:${port}/" <<<"${line}")
+    fi
+    echo "${line}"
 }
 
-# The user's jupyter and vscode jobs, one
+# The address code-server reports once it is listening, as a localhost URL.
+find_code_server_url() {
+    grep -oE 'HTTP server listening on http://127\.0\.0\.1:[0-9]+/' "$1" 2>/dev/null \
+        | head -n1 | sed -E 's#.*http://127\.0\.0\.1:#http://localhost:#' || true
+}
+
+# The code-server password from the job's log header.
+code_server_password() {
+    grep -m1 '^Password: ' "$1" 2>/dev/null | cut -d' ' -f2 || true
+}
+
+# The user's jupyter, vscode and code-server jobs, one
 # "jobid|name|state|node|left|end|cpus|mem|partition" line each.
 my_sessions() {
     squeue -h -u "$(id -un)" -o '%i|%j|%T|%N|%L|%e|%C|%m|%P' 2>/dev/null \
-        | awk -F'|' '$2 == "jupyter" || $2 == "vscode"' || true
+        | awk -F'|' '$2 == "jupyter" || $2 == "vscode" || $2 == "code-server"' || true
 }
 
 # "1 CPU" / "8 CPUs".
@@ -426,7 +500,7 @@ stop_sessions() {
 
     if [[ "${target}" == all ]]; then
         if (( count == 0 )); then
-            echo "No running jupyter or vscode sessions."
+            echo "No running sessions."
             return 0
         fi
         while IFS='|' read -r jobid name _; do
@@ -437,7 +511,7 @@ stop_sessions() {
 
     if [[ -z "${target}" ]]; then
         case "${count}" in
-            0) echo "No running jupyter or vscode sessions."; return 0 ;;
+            0) echo "No running sessions."; return 0 ;;
             1) target="${sessions%%|*}" ;;
             *)
                 echo "You have ${count} sessions; say which one to stop:" >&2
@@ -453,7 +527,7 @@ stop_sessions() {
     # Only cancel the user's own launch_jupyter sessions.
     name=$(awk -F'|' -v id="${target}" '$1 == id {print $2}' <<<"${sessions}")
     [[ -n "${name}" ]] \
-        || die "job ${target} is not one of your jupyter or vscode sessions (see ${PROG} --list)"
+        || die "job ${target} is not one of your sessions (see ${PROG} --list)"
     scancel "${target}" && echo "Stopped job ${target} (${name})."
 }
 
@@ -483,16 +557,23 @@ list_sessions() {
         elif [[ "${name}" == vscode ]]; then
             echo "  VS Code: Remote-SSH: Connect to Host... and enter ${node}"
         else
-            url=$(find_url "${log}")
+            if [[ "${name}" == code-server ]]; then
+                url=$(find_code_server_url "${log}")
+            else
+                url=$(find_url "${log}")
+            fi
             ssh_cmd=$(tunnel_cmd "${log}" "${url}")
             env=$(grep -m1 '^Environment: ' "${log}" 2>/dev/null | sed 's/^Environment: //' || true)
             [[ -n "${env}" ]] && echo "  env:     ${env}"
             [[ -n "${ssh_cmd}" ]] && bold "  tunnel:  ${ssh_cmd}"
             [[ -n "${url}" ]] && bold "  browser: ${url}"
+            if [[ "${name}" == code-server && -n "${url}" ]]; then
+                bold "  password: $(code_server_password "${log}")"
+            fi
         fi
         echo
     done < <(my_sessions)
-    (( found )) || echo "No running jupyter or vscode sessions."
+    (( found )) || echo "No running sessions."
 }
 
 # Check that option $1 was given a value ($2), and say how if not.
@@ -520,15 +601,16 @@ launcher_main() {
     LJ_SCRIPT_HOME="${script_dir}"   # shown in --help
     load_config "${script_dir}"
 
-    local extra=() mode=jupyter
+    local extra=() mode=jupyter module_opt=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --vscode) mode=vscode; shift ;;
+            --code-server) mode=code-server; shift ;;
             -c | --cpus) need_value "$@"; LJ_CPUS="$2"; shift 2 ;;
             -m | --mem) need_value "$@"; LJ_MEM="$2"; shift 2 ;;
             -t | --time) need_value "$@"; LJ_TIME="$2"; shift 2 ;;
             -p | --partition) need_value "$@"; LJ_PARTITION="$2"; shift 2 ;;
-            -M | --module) need_value "$@"; LJ_MODULE="$2"; shift 2 ;;
+            -M | --module) need_value "$@"; module_opt="$2"; shift 2 ;;
             -w | --wait) need_value "$@"; LJ_WAIT="$2"; shift 2 ;;
             -i | --idle-timeout) need_value "$@"; LJ_IDLE_TIMEOUT="$2"; shift 2 ;;
             -l | --list) list_sessions; exit 0 ;;
@@ -551,10 +633,21 @@ launcher_main() {
         esac
     done
 
+    # The module to fall back on: -M, else the setting for this mode.
+    if [[ "${mode}" == code-server ]]; then
+        LJ_MODULE="${module_opt:-${LJ_CODE_SERVER_MODULE}}"
+    elif [[ -n "${module_opt}" ]]; then
+        LJ_MODULE="${module_opt}"
+    fi
+
     command -v sbatch >/dev/null 2>&1 || die "sbatch not found; run this on a Slurm login node"
     if [[ "${mode}" == jupyter ]] && ! command -v jupyter-lab >/dev/null 2>&1 \
         && [[ -z "${LJ_MODULE}" ]]; then
         die "jupyter-lab is not on PATH and no module is configured; activate an environment with JupyterLab or use -M <module>"
+    fi
+    if [[ "${mode}" == code-server ]] && ! command -v code-server >/dev/null 2>&1 \
+        && [[ -z "${LJ_MODULE}" ]]; then
+        die "code-server is not on PATH and no module is configured; install it (e.g. conda install -c conda-forge code-server) or use -M <module>"
     fi
     mkdir -p "${LJ_LOG_DIR}"
 
@@ -600,16 +693,26 @@ launcher_main() {
             return 0
         fi
 
-        url=$(find_url "${log}")
-        if [[ "${mode}" == jupyter && -n "${url}" ]]; then
+        if [[ "${mode}" == code-server ]]; then
+            url=$(find_code_server_url "${log}")
+        else
+            url=$(find_url "${log}")
+        fi
+        if [[ "${mode}" != vscode && -n "${url}" ]]; then
             echo
             line=$(grep -m1 '^Loaded module ' "${log}" 2>/dev/null || true)
             [[ -n "${line}" ]] && bold "${line}"
             echo "1. On your local machine, open the tunnel (leave it running):"
             bold "   $(tunnel_cmd "${log}" "${url}")"
             echo "   Remove -N if you want a shell too."
-            echo "2. Then open in your browser:"
-            bold "   ${url}"
+            if [[ "${mode}" == code-server ]]; then
+                echo "2. Then open in your browser and log in with the password:"
+                bold "   ${url}"
+                bold "   password: $(code_server_password "${log}")"
+            else
+                echo "2. Then open in your browser:"
+                bold "   ${url}"
+            fi
             echo
             end_line "${jobid}"
             echo "Stop the job when finished: ${PROG} --stop ${jobid}"

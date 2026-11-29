@@ -34,6 +34,7 @@ launch_jupyter [options] [-- extra sbatch options]
   -s, --stop [JOBID]    Stop a session (the only one, if no JOBID)
       --stop-all        Stop all your sessions
       --vscode          Hold a node for VS Code Remote-SSH instead
+      --code-server     Start code-server (VS Code in the browser) instead
   -w, --wait SECONDS    How long to wait for startup (default 600)
 ```
 
@@ -111,6 +112,22 @@ first. Without
 [`pam_slurm_adopt`](https://slurm.schedmd.com/pam_slurm_adopt.html) the SSH
 session is outside the job's resource limits; with it, Slurm enforces them.
 
+## code-server (optional)
+
+`launch_jupyter --code-server` runs [code-server](https://github.com/coder/code-server)
+(VS Code in the browser) in the job, reached through the same `ssh` tunnel as
+Jupyter. Nothing to set up locally: no ssh config, no VS Code install. It
+prints the tunnel command, the URL and a random password for the login page.
+
+code-server must be installed, either in your environment
+(`conda install -c conda-forge code-server`) or as a module the site names in
+`LJ_CODE_SERVER_MODULE` (or `-M`). Without either, the launcher stops before
+submitting and says so.
+
+Extensions come from [Open VSX](https://open-vsx.org), not Microsoft's
+marketplace, so some (e.g. Pylance, the Remote extensions) are not available.
+Use `--vscode` if you need your desktop VS Code and its extensions.
+
 ## Installation and configuration
 
 ```bash
@@ -122,8 +139,8 @@ Site defaults go in `config.sh` next to the real script (copy
 [`config.example.sh`](config.example.sh)); users can override them in
 `~/.config/launch_jupyter/config.sh`, and options override both. Key settings:
 `LJ_LOGIN_HOST` (jump host), `LJ_PARTITION`, `LJ_CPUS`/`LJ_MEM`/`LJ_TIME`,
-`LJ_MODULEPATH`/`LJ_MODULE`, `LJ_SSH_HOST_PATTERN` (VS Code) and
-`LJ_IDLE_TIMEOUT`.
+`LJ_MODULEPATH`/`LJ_MODULE`, `LJ_SSH_HOST_PATTERN` (VS Code),
+`LJ_CODE_SERVER_MODULE` and `LJ_IDLE_TIMEOUT`.
 
 Requires bash 4+, Slurm (`sbatch`, `squeue`, `scontrol`), JupyterLab in the
 user's environment or a module, and `shuf` (and optionally `ss`) on nodes.
@@ -144,7 +161,9 @@ user's environment or a module, and `shuf` (and optionally `ss`) on nodes.
 Jupyter listens only on `127.0.0.1` with token authentication, so it is
 reachable only through your tunnel. Other users on the node can reach
 `127.0.0.1`, so keep the token on. The log holding the token is made
-readable only by you.
+readable only by you. code-server likewise listens only on `127.0.0.1`, with
+a random password, from a private config file that overrides any of your own
+code-server settings.
 
 ## Development
 

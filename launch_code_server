@@ -1,0 +1,8 @@
+#!/bin/bash
+# launch_code_server - shortcut for 'launch_jupyter --code-server': start
+# code-server (VS Code in the browser) on a Slurm compute node. Options are
+# passed through, e.g.
+#   launch_code_server -t 4:00:00
+# Runs the launch_jupyter next to this file (following symlinks), so both
+# always come from the same install.
+exec "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/launch_jupyter" --code-server "$@"

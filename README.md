@@ -74,9 +74,10 @@ you start Jupyter. `jupyter kernelspec list` shows your kernels and
 
 ## VS Code
 
-`launch_jupyter --vscode` holds a node and prints a one-time
-`~/.ssh/config` entry, two VS Code settings and the node to connect to with
-[Remote-SSH](https://code.visualstudio.com/docs/remote/ssh):
+`launch_jupyter --vscode` (or the shortcut `launch_vscode`) holds a node and
+prints a one-time `~/.ssh/config` entry, three VS Code settings and the node
+to connect to with [Remote-SSH](https://code.visualstudio.com/docs/remote/ssh).
+Jupyter is not needed for this:
 
 ```console
 $ launch_jupyter --vscode -t 4:00:00
@@ -118,8 +119,8 @@ session is outside the job's resource limits; with it, Slurm enforces them.
 
 ## code-server (optional)
 
-`launch_jupyter --code-server` runs [code-server](https://github.com/coder/code-server)
-(VS Code in the browser) in the job, reached through the same `ssh` tunnel as
+`launch_jupyter --code-server` (or the shortcut `launch_code_server`) runs
+[code-server](https://github.com/coder/code-server) (VS Code in the browser) in the job, reached through the same `ssh` tunnel as
 Jupyter. Nothing to set up locally: no ssh config, no VS Code install. It
 prints the tunnel command, the URL and a random password for the login page.
 
@@ -140,7 +141,13 @@ Use `--vscode` if you need your desktop VS Code and its extensions.
 ```bash
 git clone https://github.com/josephwkania/launch_jupyter.git /opt/launch_jupyter
 ln -s /opt/launch_jupyter/launch_jupyter /usr/local/bin/launch_jupyter
+# Optional shortcuts for --vscode and --code-server:
+ln -s /opt/launch_jupyter/launch_vscode /usr/local/bin/launch_vscode
+ln -s /opt/launch_jupyter/launch_code_server /usr/local/bin/launch_code_server
 ```
+
+The shortcuts run the `launch_jupyter` beside them (following symlinks), so
+keep the three files together.
 
 Site defaults go in `config.sh` next to the real script (copy
 [`config.example.sh`](config.example.sh)); users can override them in
@@ -176,7 +183,7 @@ code-server settings.
 
 ```bash
 bash tests/run_tests.sh    # no cluster needed: Slurm and Jupyter are faked
-shellcheck launch_jupyter config.example.sh tests/run_tests.sh
+shellcheck launch_jupyter launch_vscode launch_code_server config.example.sh tests/run_tests.sh
 ```
 
 CI runs both on Ubuntu and Rocky Linux 9.

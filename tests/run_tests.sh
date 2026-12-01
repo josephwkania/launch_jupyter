@@ -11,7 +11,7 @@ WORK=$(mktemp -d)
 trap 'rm -rf "${WORK}"' EXIT
 # Run a copy, so a local site config.sh next to the real script is not used.
 SCRIPT="${WORK}/launch_jupyter"
-cp "${ROOT}/launch_jupyter" "${SCRIPT}"
+cp "${ROOT}/launch_jupyter" "${ROOT}/launch_vscode" "${ROOT}/launch_code_server" "${WORK}/"
 
 PASS=0
 FAIL=0
@@ -278,6 +278,29 @@ expect "prints ProxyJump" "ProxyJump" "$out"
 expect "suggests not following symlinks in search" '"search.followSymlinks": false' "$out"
 expect "names the node to connect to" "enter node007" "$out"
 expect "job name is vscode" "--job-name=vscode" "$(cat "${FAKE_STATE}/sbatch_args")"
+
+echo "== shortcuts: launch_vscode and launch_code_server"
+# Run them through symlinks in another directory, as an install in
+# /usr/local/bin would, to check they find the launch_jupyter beside them.
+linkbin="${WORK}/linkbin"
+mkdir -p "${linkbin}"
+ln -s "${WORK}/launch_vscode" "${linkbin}/launch_vscode"
+ln -s "${WORK}/launch_code_server" "${linkbin}/launch_code_server"
+rm -f "${FAKE_STATE}/sbatch_args"
+out=$("${linkbin}/launch_vscode" -t 2:00:00 2>&1); rc=$?
+check "launch_vscode exits 0 when ready" "$rc" -eq 0
+expect "launch_vscode starts a VS Code session" "enter node007" "$out"
+args=$(cat "${FAKE_STATE}/sbatch_args" 2>/dev/null)
+expect "launch_vscode submits a vscode job" "--job-name=vscode" "$args"
+expect "launch_vscode passes options through" "--time=2:00:00" "$args"
+out=$(FAKE_LOG_CONTENT="  ssh -J me@login me@node001 -L 8890:127.0.0.1:8890 -N\nPassword: 0123abcd\n[info] HTTP server listening on http://127.0.0.1:8890/\n" \
+    "${linkbin}/launch_code_server" 2>&1); rc=$?
+check "launch_code_server exits 0 when ready" "$rc" -eq 0
+expect "launch_code_server submits a code-server job" "--job-name=code-server" "$(cat "${FAKE_STATE}/sbatch_args")"
+expect "launch_code_server prints the password" "password: 0123abcd" "$out"
+no_jupyter "VS Code session ready on node007\n" "${linkbin}/launch_vscode"
+check "launch_vscode works without jupyter-lab or a module" "$rc" -eq 0
+expect "launch_vscode submits without Jupyter" "--job-name=vscode" "$(cat "${FAKE_STATE}/sbatch_args" 2>/dev/null)"
 
 echo "== --list"
 printf 'Environment: /opt/envs/lab\n  ssh -J me@login me@node001 -L 9000:127.0.0.1:9000 -N\n[I ServerApp] http://127.0.0.1:9000/lab?token=feed\n' >"${LOG}"

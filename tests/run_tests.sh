@@ -483,8 +483,9 @@ else
     fail "stand-in VS Code server did not start, so the cleanup test would be meaningless" \
         "exe: $(readlink "/proc/${vs_pid}/exe" 2>&1)"
 fi
-SLURM_JOB_ID=12345 LJ_FROM_LAUNCHER=1 LJ_MODE=vscode LJ_LOGIN_HOST=x FAKE_STDOUT="${JOBLOG}" \
-    "${SCRIPT}" --job >"${WORK}/vscode_job.out" 2>&1 &
+# squeue lists only this job (12345): no other vscode job shares the server.
+FAKE_SQUEUE="12345" SLURM_JOB_ID=12345 LJ_FROM_LAUNCHER=1 LJ_MODE=vscode LJ_LOGIN_HOST=x \
+    FAKE_STDOUT="${JOBLOG}" "${SCRIPT}" --job >"${WORK}/vscode_job.out" 2>&1 &
 job_pid=$!
 for _ in $(seq 1 50); do grep -q "session ready" "${WORK}/vscode_job.out" && break; sleep 0.1; done
 kill -TERM "${job_pid}"
@@ -495,6 +496,24 @@ else pass "VS Code server stopped when the job ended"; fi
 if kill -0 "${other_pid}" 2>/dev/null; then pass "unrelated process left running"; kill "${other_pid}"
 else fail "an unrelated process was killed" ""; fi
 expect "cleanup is logged" "stopped 1 VS Code server process(es)" "$(cat "${WORK}/vscode_job.out")"
+
+echo "== job mode: VS Code cleanup leaves a server another vscode job is using"
+# shellcheck disable=SC2016  # $1 is expanded by the stand-in bash, not here
+"${fakeserver_dir}/node" -c 'read -r -t 300 _ <>"$1"' fake-server "${fifo}" &
+vs_pid=$!
+sleep 0.5
+# squeue lists this job and another vscode job (12399) on the same node.
+FAKE_SQUEUE="12345\n12399" SLURM_JOB_ID=12345 LJ_FROM_LAUNCHER=1 LJ_MODE=vscode LJ_LOGIN_HOST=x \
+    FAKE_STDOUT="${JOBLOG}" "${SCRIPT}" --job >"${WORK}/vscode_job.out" 2>&1 &
+job_pid=$!
+for _ in $(seq 1 50); do grep -q "session ready" "${WORK}/vscode_job.out" && break; sleep 0.1; done
+kill -TERM "${job_pid}"
+wait "${job_pid}" 2>/dev/null
+sleep 0.5
+if kill -0 "${vs_pid}" 2>/dev/null; then pass "VS Code server left running for the other job"; kill "${vs_pid}"
+else fail "VS Code server stopped although another vscode job uses it" "$(cat "${WORK}/vscode_job.out")"; fi
+expect "says which job it was left for" "left the VS Code server on" "$(cat "${WORK}/vscode_job.out")"
+expect "names the other job" "vscode job(s) 12399." "$(cat "${WORK}/vscode_job.out")"
 
 echo
 echo "${PASS} passed, ${FAIL} failed"

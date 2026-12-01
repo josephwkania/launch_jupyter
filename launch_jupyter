@@ -280,6 +280,18 @@ EOF
 # holding job ends, because without pam_slurm_adopt the SSH session is not
 # part of the job and would otherwise keep running.
 stop_vscode_server() {
+    # VS Code runs one server per user per host, shared by every window
+    # connected to it. If another of this user's vscode jobs is still running
+    # on this node, its session is using that server: leave it for that job
+    # to stop when it ends.
+    local others
+    others=$(squeue -h -u "$(id -un)" -w "$(hostname -s)" -n vscode -t RUNNING -o '%i' 2>/dev/null \
+        | grep -E '^[0-9_]+$' | grep -vx "${SLURM_JOB_ID:-}" | paste -sd' ' || true)
+    if [[ -n "${others}" ]]; then
+        echo "$(date '+%F %T') Job ending: left the VS Code server on $(hostname -s) running for vscode job(s) ${others}."
+        return 0
+    fi
+
     # Match on the executable path, not the command line, so only the VS Code
     # server itself is stopped (not, say, a shell or grep that mentions it).
     # Terminals it started get SIGHUP when the server exits.

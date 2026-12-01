@@ -233,6 +233,25 @@ out=$(PATH="${FAKE}:/usr/bin:/bin" bash -c "mv '${FAKE}/jupyter-lab' '${FAKE}/jl
 expect "refuses without jupyter-lab or a module" "jupyter-lab is not on PATH and no module is configured" "$out"
 check "nothing submitted without jupyter-lab" "$(grep -c 'rc=1' <<<"$out")" -eq 1
 
+echo "== launcher: VS Code and code-server need no Jupyter"
+# Run the launcher with no jupyter-lab on PATH and no module configured.
+# PATH is limited so a real jupyter-lab (e.g. the tester's own) is not found.
+no_jupyter() {  # <fake log content> <command...>; sets out and rc
+    local log="$1"; shift
+    rm -f "${FAKE_STATE}/sbatch_args"
+    mv "${FAKE}/jupyter-lab" "${FAKE}/jl.off"
+    out=$(PATH="${FAKE}:/usr/bin:/bin" FAKE_LOG_CONTENT="${log}" FAKE_SQUEUE="RUNNING|None" \
+        LJ_MODULE='' "$@" 2>&1); rc=$?
+    mv "${FAKE}/jl.off" "${FAKE}/jupyter-lab"
+}
+no_jupyter "VS Code session ready on node007\n" "${SCRIPT}" --vscode
+check "--vscode works without jupyter-lab or a module" "$rc" -eq 0
+expect "--vscode submits without Jupyter" "--job-name=vscode" "$(cat "${FAKE_STATE}/sbatch_args" 2>/dev/null)"
+no_jupyter "  ssh -J me@login me@node001 -L 8890:127.0.0.1:8890 -N\nPassword: 0123abcd\n[info] HTTP server listening on http://127.0.0.1:8890/\n" \
+    "${SCRIPT}" --code-server
+check "--code-server works without jupyter-lab or a module" "$rc" -eq 0
+expect "--code-server submits without Jupyter" "--job-name=code-server" "$(cat "${FAKE_STATE}/sbatch_args" 2>/dev/null)"
+
 echo "== launcher: no code-server and no module"
 rm -f "${FAKE_STATE}/sbatch_args"
 out=$(PATH="${FAKE}:/usr/bin:/bin" bash -c "mv '${FAKE}/code-server' '${FAKE}/cs.off'; '${SCRIPT}' --code-server 2>&1; echo rc=\$?; mv '${FAKE}/cs.off' '${FAKE}/code-server'")

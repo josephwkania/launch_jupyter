@@ -89,7 +89,8 @@ One-time setup on your local machine. Add this to ~/.ssh/config:
       ServerAliveCountMax 3
 and these to your VS Code settings.json:
   "remote.SSH.maxReconnectionAttempts": 2,
-  "remote.SSH.useFlock": false
+  "remote.SSH.useFlock": false,
+  "search.followSymlinks": false
 
 Then in VS Code: Remote-SSH: Connect to Host... and enter node042
 ```
@@ -102,6 +103,9 @@ Then in VS Code: Remote-SSH: Connect to Host... and enter node042
   instead of retrying.
 - `useFlock: false`: VS Code locks files in its server directory, which can
   fail when home is on a network filesystem (NFS) as compute nodes see it.
+- `search.followSymlinks: false`: on clusters, links like `~/scratch` often
+  lead to large shared filesystems, and searching through them is slow and
+  loads the filesystem for everyone. Open the linked folder to search it.
 
 The VS Code server installs into `~/.vscode-server` (a few hundred MB per VS
 Code version); if your home directory is over quota, connecting fails.
@@ -123,6 +127,9 @@ code-server must be installed, either in your environment
 (`conda install -c conda-forge code-server`) or as a module the site names in
 `LJ_CODE_SERVER_MODULE` (or `-M`). Without either, the launcher stops before
 submitting and says so.
+
+Your settings and extensions go in `~/.local/share/code-server` (also when
+code-server comes from a shared env), so they count against your home quota.
 
 Extensions come from [Open VSX](https://open-vsx.org), not Microsoft's
 marketplace, so some (e.g. Pylance, the Remote extensions) are not available.

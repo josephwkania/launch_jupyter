@@ -271,7 +271,8 @@ One-time setup on your local machine. Add this to ~/.ssh/config:
       ServerAliveCountMax 3
 and these to your VS Code settings.json:
   "remote.SSH.maxReconnectionAttempts": 2,
-  "remote.SSH.useFlock": false
+  "remote.SSH.useFlock": false,
+  "search.followSymlinks": false
 EOF
 }
 
@@ -360,8 +361,12 @@ Stop the job when finished: scancel ${SLURM_JOB_ID}
 EOF
 
     # Stop code-server and remove its config however the job ends.
+    # Extensions go in the user's own directory (code-server's usual
+    # default), not inside a conda env, where the conda-forge wrapper would
+    # otherwise put them: a shared site env is read-only to users.
     trap 'exit 0' TERM INT
     code-server --config "${LJ_CS_CONFIG}" --disable-telemetry --disable-update-check \
+        --extensions-dir "${XDG_DATA_HOME:-${HOME}/.local/share}/code-server/extensions" \
         "${SLURM_SUBMIT_DIR:-${HOME}}" &
     LJ_HOLD_PID=$!
     trap 'kill "${LJ_HOLD_PID}" 2>/dev/null || true; rm -f "${LJ_CS_CONFIG}"' EXIT

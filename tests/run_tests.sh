@@ -256,6 +256,7 @@ out=$(LJ_SSH_HOST_PATTERN='node*' LJ_LOGIN_HOST=login.example.org "${SCRIPT}" --
 check "--vscode exits 0 when ready" "$rc" -eq 0
 expect "prints ssh config host pattern" "Host node*" "$out"
 expect "prints ProxyJump" "ProxyJump" "$out"
+expect "suggests not following symlinks in search" '"search.followSymlinks": false' "$out"
 expect "names the node to connect to" "enter node007" "$out"
 expect "job name is vscode" "--job-name=vscode" "$(cat "${FAKE_STATE}/sbatch_args")"
 
@@ -381,6 +382,8 @@ if compgen -G "${WORK}/launch_jupyter-code-server.*" >/dev/null; then
     fail "code-server config left behind" "$(ls "${WORK}"/launch_jupyter-code-server.*)"
 else pass "code-server config removed when the job ends"; fi
 expect "code-server telemetry off" "--disable-telemetry" "$(cat "${FAKE_STATE}/code_server_args")"
+expect "code-server extensions go in the user's directory" \
+    "--extensions-dir ${HOME}/.local/share/code-server/extensions" "$(cat "${FAKE_STATE}/code_server_args")"
 
 echo "== job mode: code-server missing"
 out=$(PATH="${FAKE}:/usr/bin:/bin" bash -c "mv '${FAKE}/code-server' '${FAKE}/cs.off'

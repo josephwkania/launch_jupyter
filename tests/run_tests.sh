@@ -228,6 +228,25 @@ out=$(FAKE_SBATCH_FAIL=1 "${SCRIPT}" 2>&1); rc=$?
 check "sbatch failure exits non-zero" "$rc" -ne 0
 expect "sbatch failure is reported" "sbatch failed" "$out"
 
+echo "== launcher: log directory is private"
+ready_log="  ssh -J me@login me@node001 -L 8888:127.0.0.1:8888 -N\n[I ServerApp] http://127.0.0.1:8888/lab?token=0123abcd\n"
+# New directory (with missing parents): created 700.
+newdir="${WORK}/state/new/launch_jupyter"
+FAKE_LOG_CONTENT="${ready_log}" FAKE_SQUEUE="RUNNING|None" LJ_LOG_DIR="${newdir}" "${SCRIPT}" >/dev/null 2>&1
+check "new log directory is private (got $(stat -c %a "${newdir}" 2>/dev/null))" \
+    "$(stat -c %a "${newdir}" 2>/dev/null)" = 700
+# Existing open directory (as left by older versions): tightened to 700.
+opendir="${WORK}/openlogs"
+mkdir -p "${opendir}"; chmod 755 "${opendir}"
+FAKE_LOG_CONTENT="${ready_log}" FAKE_SQUEUE="RUNNING|None" LJ_LOG_DIR="${opendir}" "${SCRIPT}" >/dev/null 2>&1
+check "existing log directory made private (got $(stat -c %a "${opendir}"))" \
+    "$(stat -c %a "${opendir}")" = 700
+# Directory owned by someone else (a link to root-owned /usr): warns and
+# carries on; -w 0 stops the launcher after one poll.
+ln -s /usr "${WORK}/notmine"
+out=$(FAKE_SQUEUE="RUNNING|None" LJ_LOG_DIR="${WORK}/notmine" "${SCRIPT}" -w 0 2>&1)
+expect "warns when the log directory is not the user's" "is not yours, so it cannot be made private" "$out"
+
 echo "== launcher: no jupyter-lab and no module"
 out=$(PATH="${FAKE}:/usr/bin:/bin" bash -c "mv '${FAKE}/jupyter-lab' '${FAKE}/jl.off'; '${SCRIPT}' 2>&1; echo rc=\$?; mv '${FAKE}/jl.off' '${FAKE}/jupyter-lab'")
 expect "refuses without jupyter-lab or a module" "jupyter-lab is not on PATH and no module is configured" "$out"

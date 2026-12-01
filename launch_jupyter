@@ -654,7 +654,16 @@ launcher_main() {
         && [[ -z "${LJ_MODULE}" ]]; then
         die "code-server is not on PATH and no module is configured; install it (e.g. conda install -c conda-forge code-server) or use -M <module>"
     fi
-    mkdir -p "${LJ_LOG_DIR}"
+    # Keep the log directory private. Logs hold access tokens, and Slurm
+    # creates each log with the user's umask (often world-readable) before
+    # the job can chmod it; someone who opened it in that moment could keep
+    # reading it. A private directory means no one else can open it at all.
+    (umask 077 && mkdir -p "${LJ_LOG_DIR}") || die "could not create ${LJ_LOG_DIR}"
+    if [[ -O "${LJ_LOG_DIR}" ]]; then
+        chmod 700 "${LJ_LOG_DIR}" || die "could not make ${LJ_LOG_DIR} private"
+    else
+        echo "${PROG}: warning: ${LJ_LOG_DIR} is not yours, so it cannot be made private" >&2
+    fi
 
     # Hand the resolved settings to the job.
     export LJ_FROM_LAUNCHER=1 LJ_SCRIPT_DIR="${script_dir}" LJ_MODE="${mode}"

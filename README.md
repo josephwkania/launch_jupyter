@@ -2,8 +2,9 @@
 
 [![CI](https://github.com/josephwkania/launch_jupyter/actions/workflows/ci.yml/badge.svg)](https://github.com/josephwkania/launch_jupyter/actions/workflows/ci.yml)
 
-Start JupyterLab (or a VS Code Remote-SSH session) on a Slurm compute node
-with one command, and get the SSH tunnel and URL to reach it.
+Start JupyterLab, a VS Code Remote-SSH session or code-server (VS Code in the
+browser) on a Slurm compute node with one command, and get what you need to
+connect to it. Shortcuts: `launch_vscode`, `launch_code_server`.
 
 ```console
 $ launch_jupyter

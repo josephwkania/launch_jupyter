@@ -51,8 +51,9 @@ usage() {
     cat <<EOF
 Usage: ${PROG} [options] [-- extra sbatch options]
 
-Start JupyterLab on a Slurm compute node and print how to connect to it, or
-with --vscode, hold a compute node for a VS Code Remote-SSH session.
+Start JupyterLab on a Slurm compute node and print how to connect to it. With
+--vscode, hold a compute node for a VS Code Remote-SSH session instead; with
+--code-server, start code-server (VS Code in the browser).
 
 Options:
       --vscode          Hold a node for VS Code Remote-SSH instead of

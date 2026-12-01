@@ -354,6 +354,7 @@ mv "${FAKE}/jupyter-lab" "${modbin}/jupyter-lab"
 # PATH is limited so a real jupyter-lab (e.g. from the tester's own
 # environment) is not found instead.
 out=$(export MODBIN="${modbin}"
+    # shellcheck disable=SC2329  # exported for the script under test to call
     module() { [[ "$1" == load ]] && export PATH="${MODBIN}:${PATH}"; return 0; }
     export -f module
     PATH="${FAKE}:/usr/bin:/bin" SLURM_JOB_ID=12345 LJ_FROM_LAUNCHER=1 LJ_MODULE=test/jupyter LJ_MODULEPATH='' \

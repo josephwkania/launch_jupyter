@@ -26,7 +26,7 @@
 
 set -euo pipefail
 
-LJ_VERSION="1.4.0"
+LJ_VERSION="1.5.0"
 PROG="launch_jupyter"
 
 die() {

@@ -243,9 +243,15 @@ mkdir -p "${opendir}"; chmod 755 "${opendir}"
 FAKE_LOG_CONTENT="${ready_log}" FAKE_SQUEUE="RUNNING|None" LJ_LOG_DIR="${opendir}" "${SCRIPT}" >/dev/null 2>&1
 check "existing log directory made private (got $(stat -c %a "${opendir}"))" \
     "$(stat -c %a "${opendir}")" = 700
-# Directory owned by someone else (a link to root-owned /usr): warns and
-# carries on; -w 0 stops the launcher after one poll.
-ln -s /usr "${WORK}/notmine"
+# Directory owned by someone else: warns and carries on; -w 0 stops the
+# launcher after one poll. Normally a link to root-owned /usr. As root (CI
+# containers) /usr would be "ours" and get chmod 700, so use a directory
+# given to another user instead.
+if (( $(id -u) == 0 )); then
+    mkdir "${WORK}/notmine"; chown 65534 "${WORK}/notmine"
+else
+    ln -s /usr "${WORK}/notmine"
+fi
 out=$(FAKE_SQUEUE="RUNNING|None" LJ_LOG_DIR="${WORK}/notmine" "${SCRIPT}" -w 0 2>&1)
 expect "warns when the log directory is not the user's" "is not yours, so it cannot be made private" "$out"
 
@@ -533,7 +539,10 @@ for _ in $(seq 1 50); do grep -q "session ready" "${WORK}/vscode_job.out" && bre
 kill -TERM "${job_pid}"
 wait "${job_pid}" 2>/dev/null
 wait "${vs_pid}" 2>/dev/null
-if kill -0 "${child_pid}" 2>/dev/null; then fail "a process the server started outlived the job" "$(cat "${WORK}/vscode_job.out")"; kill "${child_pid}"
+# Not kill -0: where nothing reaps orphans (a container with no init) the
+# stopped child stays as a zombie, which kill -0 still finds. A process that
+# has exited has no exe link.
+if readlink "/proc/${child_pid}/exe" >/dev/null 2>&1; then fail "a process the server started outlived the job" "$(cat "${WORK}/vscode_job.out")"; kill "${child_pid}"
 else pass "process started by the server stopped too"; fi
 expect "cleanup counts what the server started" "stopped 1 VS Code server process(es) and 1 they started" "$(cat "${WORK}/vscode_job.out")"
 

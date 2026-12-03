@@ -197,7 +197,7 @@ export FAKE_LOG_CONTENT="  ssh -J me@login.example.org me@node001 -L 8888:127.0.
 out=$("${SCRIPT}" 2>&1)
 expect "tunnel uses the port Jupyter bound" "me@node001 -L 8889:127.0.0.1:8889 -N" "$out"
 printf '  ssh -J me@login me@node001 -L 9000:127.0.0.1:9000 -N\n[I ServerApp] http://127.0.0.1:9001/lab?token=feed\n' >"${LOG}"
-out=$(FAKE_SQUEUE="12345|jupyter|RUNNING|node001|1:00:00|2026-11-18T23:15:00" \
+out=$(FAKE_SQUEUE="12345|launch_jupyter:jupyter|RUNNING|node001|1:00:00|2026-11-18T23:15:00" \
     FAKE_STDOUT="${LOG}" "${SCRIPT}" --list 2>&1)
 expect "--list tunnel uses the port Jupyter bound" "-L 9001:127.0.0.1:9001" "$out"
 export FAKE_LOG_CONTENT="  ssh -J me@login.example.org me@node001 -L 8888:127.0.0.1:8888 -N\n[I ServerApp] http://127.0.0.1:8888/lab?token=0123abcd\n"
@@ -323,7 +323,7 @@ expect "launch_vscode submits without Jupyter" "--job-name=vscode" "$(cat "${FAK
 
 echo "== --list"
 printf 'Environment: /opt/envs/lab\n  ssh -J me@login me@node001 -L 9000:127.0.0.1:9000 -N\n[I ServerApp] http://127.0.0.1:9000/lab?token=feed\n' >"${LOG}"
-out=$(FAKE_SQUEUE="12345|jupyter|RUNNING|node001|1:00:00|2026-11-18T23:15:00|8|64G|jupyter\n99|other|RUNNING|node002|2:00|2026-11-19T01:00:00|1|1G|main" \
+out=$(FAKE_SQUEUE="12345|launch_jupyter:jupyter|RUNNING|node001|1:00:00|2026-11-18T23:15:00|8|64G|jupyter\n99|other|RUNNING|node002|2:00|2026-11-19T01:00:00|1|1G|main" \
     FAKE_STDOUT="${LOG}" "${SCRIPT}" --list 2>&1)
 expect "--list shows the session" "Job 12345 (jupyter) running on node001" "$out"
 expect "--list shows the resources" "resources: 8 CPUs, 64G, partition jupyter" "$out"
@@ -333,22 +333,22 @@ expect "--list shows the end time" "ends:    2026-11-18 23:15 (time limit)" "$ou
 if [[ "$out" != *"Job 99"* ]]; then pass "--list ignores other jobs"; else fail "--list showed an unrelated job" "$out"; fi
 if [[ "$out" != *" min)"* ]]; then pass "--list gives no warning with an hour left"
 else fail "--list warned with an hour left" "$out"; fi
-out=$(FAKE_SQUEUE="12345|jupyter|RUNNING|node001|42:10|2026-11-18T23:15:00" \
+out=$(FAKE_SQUEUE="12345|launch_jupyter:jupyter|RUNNING|node001|42:10|2026-11-18T23:15:00" \
     FAKE_STDOUT="${LOG}" "${SCRIPT}" --list 2>&1)
 expect "--list warns when under an hour is left" "ends:    2026-11-18 23:15 (time limit, in 42 min); save your work" "$out"
-out=$(FAKE_SQUEUE="12345|jupyter|RUNNING|node001|1-00:30:00|2026-11-19T23:15:00" \
+out=$(FAKE_SQUEUE="12345|launch_jupyter:jupyter|RUNNING|node001|1-00:30:00|2026-11-19T23:15:00" \
     FAKE_STDOUT="${LOG}" "${SCRIPT}" --list 2>&1)
 if [[ "$out" != *" min)"* ]]; then pass "--list reads days in the time left"
 else fail "--list misread a time left with days" "$out"; fi
-out=$(FAKE_SQUEUE="12345|jupyter|PENDING||1:00:00|N/A|1|2G|jupyter,main" "${SCRIPT}" --list 2>&1)
+out=$(FAKE_SQUEUE="12345|launch_jupyter:jupyter|PENDING||1:00:00|N/A|1|2G|jupyter,main" "${SCRIPT}" --list 2>&1)
 expect "--list says 1 CPU, not 1 CPUs" "resources: 1 CPU, 2G, partition jupyter,main" "$out"
 out=$(FAKE_SQUEUE="" "${SCRIPT}" --list 2>&1)
 expect "--list with nothing running" "No running sessions" "$out"
 printf '  ssh -J me@login me@node001 -L 9000:127.0.0.1:9000 -N\n' >"${LOG}"
-out=$(FAKE_SQUEUE="12345|jupyter|RUNNING|node001|1:00:00|N/A" FAKE_STDOUT="${LOG}" "${SCRIPT}" --list 2>&1)
+out=$(FAKE_SQUEUE="12345|launch_jupyter:jupyter|RUNNING|node001|1:00:00|N/A" FAKE_STDOUT="${LOG}" "${SCRIPT}" --list 2>&1)
 expect "--list keeps the header port before Jupyter is up" "-L 9000:127.0.0.1:9000 -N" "$out"
 printf 'Environment: /opt/cs\n  ssh -J me@login me@node001 -L 9100:127.0.0.1:9100 -N\nPassword: beef\n[info] HTTP server listening on http://127.0.0.1:9100/\n' >"${LOG}"
-out=$(FAKE_SQUEUE="12345|code-server|RUNNING|node001|1:00:00|N/A|8|64G|jupyter" \
+out=$(FAKE_SQUEUE="12345|launch_jupyter:code-server|RUNNING|node001|1:00:00|N/A|8|64G|jupyter" \
     FAKE_STDOUT="${LOG}" "${SCRIPT}" --list 2>&1)
 expect "--list shows a code-server session" "Job 12345 (code-server) running on node001" "$out"
 expect "--list shows the code-server URL" "browser: http://localhost:9100/" "$out"
@@ -356,14 +356,14 @@ expect "--list shows the code-server password" "password: beef" "$out"
 
 echo "== --stop"
 rm -f "${scancel_log}"
-out=$(FAKE_SQUEUE="12345|jupyter|RUNNING|node001|1:00:00|N/A\n99|other|RUNNING|node002|2:00|N/A" \
+out=$(FAKE_SQUEUE="12345|launch_jupyter:jupyter|RUNNING|node001|1:00:00|N/A\n99|other|RUNNING|node002|2:00|N/A" \
     "${SCRIPT}" --stop 2>&1); rc=$?
 check "--stop with one session exits 0" "$rc" -eq 0
 expect "--stop cancels the only session" "Stopped job 12345 (jupyter)" "$out"
 check "--stop called scancel on that job only" "$(cat "${scancel_log}" 2>/dev/null)" = 12345
 
 rm -f "${scancel_log}"
-two="12345|jupyter|RUNNING|node001|1:00:00|N/A\n12346|vscode|PENDING||2:00|N/A"
+two="12345|launch_jupyter:jupyter|RUNNING|node001|1:00:00|N/A\n12346|launch_jupyter:vscode|PENDING||2:00|N/A"
 out=$(FAKE_SQUEUE="${two}" "${SCRIPT}" --stop 2>&1); rc=$?
 check "--stop with two sessions exits non-zero" "$rc" -ne 0
 expect "--stop lists the choices" "launch_jupyter --stop 12346" "$out"
@@ -484,7 +484,7 @@ else
         "exe: $(readlink "/proc/${vs_pid}/exe" 2>&1)"
 fi
 # squeue lists only this job (12345): no other vscode job shares the server.
-FAKE_SQUEUE="12345" SLURM_JOB_ID=12345 LJ_FROM_LAUNCHER=1 LJ_MODE=vscode LJ_LOGIN_HOST=x \
+FAKE_SQUEUE="12345|launch_jupyter:vscode" SLURM_JOB_ID=12345 LJ_FROM_LAUNCHER=1 LJ_MODE=vscode LJ_LOGIN_HOST=x \
     FAKE_STDOUT="${JOBLOG}" "${SCRIPT}" --job >"${WORK}/vscode_job.out" 2>&1 &
 job_pid=$!
 for _ in $(seq 1 50); do grep -q "session ready" "${WORK}/vscode_job.out" && break; sleep 0.1; done
@@ -503,7 +503,7 @@ echo "== job mode: VS Code cleanup leaves a server another vscode job is using"
 vs_pid=$!
 sleep 0.5
 # squeue lists this job and another vscode job (12399) on the same node.
-FAKE_SQUEUE="12345\n12399" SLURM_JOB_ID=12345 LJ_FROM_LAUNCHER=1 LJ_MODE=vscode LJ_LOGIN_HOST=x \
+FAKE_SQUEUE="12345|launch_jupyter:vscode\n12399|launch_jupyter:vscode" SLURM_JOB_ID=12345 LJ_FROM_LAUNCHER=1 LJ_MODE=vscode LJ_LOGIN_HOST=x \
     FAKE_STDOUT="${JOBLOG}" "${SCRIPT}" --job >"${WORK}/vscode_job.out" 2>&1 &
 job_pid=$!
 for _ in $(seq 1 50); do grep -q "session ready" "${WORK}/vscode_job.out" && break; sleep 0.1; done
@@ -514,6 +514,112 @@ if kill -0 "${vs_pid}" 2>/dev/null; then pass "VS Code server left running for t
 else fail "VS Code server stopped although another vscode job uses it" "$(cat "${WORK}/vscode_job.out")"; fi
 expect "says which job it was left for" "left the VS Code server on" "$(cat "${WORK}/vscode_job.out")"
 expect "names the other job" "vscode job(s) 12399." "$(cat "${WORK}/vscode_job.out")"
+
+echo "== job mode: VS Code cleanup also stops what the server started"
+# The stand-in server starts a child (a sleep, as a kernel or a terminal
+# command would be) that is not itself a VS Code binary.
+# shellcheck disable=SC2016  # expanded by the stand-in bash, not here
+"${fakeserver_dir}/node" -c 'sleep 300 & read -r -t 300 _ <>"$1"' fake-server "${fifo}" &
+vs_pid=$!
+sleep 0.5
+child_pid=$(pgrep -P "${vs_pid}" | head -n1)
+check "stand-in server has a child process" -n "${child_pid}"
+FAKE_SQUEUE="12345|launch_jupyter:vscode" SLURM_JOB_ID=12345 LJ_FROM_LAUNCHER=1 LJ_MODE=vscode LJ_LOGIN_HOST=x \
+    FAKE_STDOUT="${JOBLOG}" "${SCRIPT}" --job >"${WORK}/vscode_job.out" 2>&1 &
+job_pid=$!
+for _ in $(seq 1 50); do grep -q "session ready" "${WORK}/vscode_job.out" && break; sleep 0.1; done
+kill -TERM "${job_pid}"
+wait "${job_pid}" 2>/dev/null
+wait "${vs_pid}" 2>/dev/null
+if kill -0 "${child_pid}" 2>/dev/null; then fail "a process the server started outlived the job" "$(cat "${WORK}/vscode_job.out")"; kill "${child_pid}"
+else pass "process started by the server stopped too"; fi
+expect "cleanup counts what the server started" "stopped 1 VS Code server process(es) and 1 they started" "$(cat "${WORK}/vscode_job.out")"
+
+echo "== job mode: VS Code idle release"
+# No VS Code server is running: with a 2-"minute" idle timeout (a minute is
+# 1 s here) the job ends by itself.
+FAKE_SQUEUE="12345|launch_jupyter:vscode" SLURM_JOB_ID=12345 LJ_FROM_LAUNCHER=1 LJ_MODE=vscode LJ_LOGIN_HOST=x \
+    LJ_IDLE_TIMEOUT=2 LJ_TEST_MINUTE=1 FAKE_STDOUT="${JOBLOG}" \
+    timeout 20 "${SCRIPT}" --job >"${WORK}/vscode_job.out" 2>&1; rc=$?
+check "idle vscode job ends by itself (rc $rc)" "$rc" -eq 0
+expect "idle release is announced" "Idle release: on, after 2 minutes" "$(cat "${WORK}/vscode_job.out")"
+expect "idle release is logged" "for 2 minutes: ending the job." "$(cat "${WORK}/vscode_job.out")"
+# With a server running, the job is still there after the timeout.
+# shellcheck disable=SC2016  # expanded by the stand-in bash, not here
+"${fakeserver_dir}/node" -c 'read -r -t 300 _ <>"$1"' fake-server "${fifo}" &
+vs_pid=$!
+FAKE_SQUEUE="12345|launch_jupyter:vscode" SLURM_JOB_ID=12345 LJ_FROM_LAUNCHER=1 LJ_MODE=vscode LJ_LOGIN_HOST=x \
+    LJ_IDLE_TIMEOUT=2 LJ_TEST_MINUTE=1 FAKE_STDOUT="${JOBLOG}" \
+    "${SCRIPT}" --job >"${WORK}/vscode_job.out" 2>&1 &
+job_pid=$!
+sleep 5
+if kill -0 "${job_pid}" 2>/dev/null; then pass "vscode job stays while a server is running"
+else fail "vscode job ended although a server was running" "$(cat "${WORK}/vscode_job.out")"; fi
+kill -TERM "${job_pid}" 2>/dev/null; wait "${job_pid}" 2>/dev/null; wait "${vs_pid}" 2>/dev/null
+
+echo "== job mode: code-server idle timeout"
+SLURM_JOB_ID=12345 LJ_FROM_LAUNCHER=1 LJ_MODE=code-server LJ_MODULE='' LJ_MODULEPATH='' \
+    LJ_LOGIN_HOST=x LJ_IDLE_TIMEOUT=30 FAKE_STDOUT="${JOBLOG}" TMPDIR="${WORK}" \
+    "${SCRIPT}" --job >/dev/null 2>&1
+expect "idle timeout is passed to code-server" "--idle-timeout-seconds 1800" "$(cat "${FAKE_STATE}/code_server_args")"
+SLURM_JOB_ID=12345 LJ_FROM_LAUNCHER=1 LJ_MODE=code-server LJ_MODULE='' LJ_MODULEPATH='' \
+    LJ_LOGIN_HOST=x LJ_IDLE_TIMEOUT=1 FAKE_STDOUT="${JOBLOG}" TMPDIR="${WORK}" \
+    "${SCRIPT}" --job >/dev/null 2>&1
+expect "1 minute becomes 61 s (code-server needs more than 60)" "--idle-timeout-seconds 61" "$(cat "${FAKE_STATE}/code_server_args")"
+
+echo "== launcher: numbers are checked before submitting"
+export FAKE_LOG_CONTENT="${ready_log}" FAKE_SQUEUE="RUNNING|None"
+for bad in "-w 5m" "-w abc" "-c lots" "-i soon"; do
+    rm -f "${FAKE_STATE}/sbatch_args"
+    # shellcheck disable=SC2086  # the option and its value are two words
+    out=$("${SCRIPT}" ${bad} 2>&1); rc=$?
+    expect "${bad} is rejected" "must be a whole number, not '${bad#* }'" "$out"
+    check "${bad} submits nothing" ! -e "${FAKE_STATE}/sbatch_args"
+done
+out=$(LJ_LOG_KEEP_DAYS=forever "${SCRIPT}" 2>&1)
+expect "a bad LJ_LOG_KEEP_DAYS is rejected" "LJ_LOG_KEEP_DAYS must be a whole number" "$out"
+
+echo "== launcher: sessions are tagged, not recognised by name"
+"${SCRIPT}" >/dev/null 2>&1
+expect "Jupyter job is tagged" "--comment=launch_jupyter:jupyter" "$(cat "${FAKE_STATE}/sbatch_args")"
+out=$(FAKE_SQUEUE="77|(null)|RUNNING|node001|1:00:00|N/A|1|1G|main" "${SCRIPT}" --list 2>&1)
+expect "--list ignores an untagged job" "No running sessions" "$out"
+
+echo "== launcher: says when a session is already running"
+out=$(FAKE_SQUEUE="12300|launch_jupyter:jupyter|RUNNING|node001|1:00:00|N/A|8|64G|jupyter" "${SCRIPT}" 2>&1)
+expect "notes the running session" "Note: you already have a session running (job 12300); see launch_jupyter --list." "$out"
+out=$("${SCRIPT}" 2>&1)
+if [[ "$out" != *"already have a session"* ]]; then pass "no note when nothing is running"
+else fail "noted a session though none is running" "$out"; fi
+
+echo "== launcher: old logs are removed"
+touch -d '40 days ago' "${LJ_LOG_DIR}/jupyter-111.log" "${LJ_LOG_DIR}/keep-me.txt"
+touch -d '5 days ago' "${LJ_LOG_DIR}/jupyter-222.log"
+"${SCRIPT}" >/dev/null 2>&1
+check "a 40-day-old log is removed" ! -e "${LJ_LOG_DIR}/jupyter-111.log"
+check "a 5-day-old log is kept" -e "${LJ_LOG_DIR}/jupyter-222.log"
+check "other files in the log directory are left alone" -e "${LJ_LOG_DIR}/keep-me.txt"
+touch -d '40 days ago' "${LJ_LOG_DIR}/jupyter-111.log"
+LJ_LOG_KEEP_DAYS=0 "${SCRIPT}" >/dev/null 2>&1
+check "LJ_LOG_KEEP_DAYS=0 keeps old logs" -e "${LJ_LOG_DIR}/jupyter-111.log"
+rm -f "${LJ_LOG_DIR}/jupyter-111.log" "${LJ_LOG_DIR}/jupyter-222.log" "${LJ_LOG_DIR}/keep-me.txt"
+
+echo "== launcher: --dir"
+mkdir -p "${WORK}/proj"
+"${SCRIPT}" -d "${WORK}/proj" >/dev/null 2>&1
+expect "--dir is passed to sbatch" "--chdir=$(readlink -f "${WORK}/proj")" "$(cat "${FAKE_STATE}/sbatch_args")"
+"${SCRIPT}" >/dev/null 2>&1
+if [[ "$(cat "${FAKE_STATE}/sbatch_args")" != *"--chdir"* ]]; then pass "no --chdir without --dir"
+else fail "--chdir passed without --dir" "$(cat "${FAKE_STATE}/sbatch_args")"; fi
+out=$("${SCRIPT}" -d "${WORK}/no-such-dir" 2>&1); rc=$?
+check "--dir refuses a missing directory" "$rc" -ne 0
+expect "--dir explains the refusal" "is not a directory" "$out"
+
+echo "== launcher: site message"
+out=$(LJ_SITE_MESSAGE="Scratch is purged after 30 days." "${SCRIPT}" 2>&1)
+expect "site message is shown" "Scratch is purged after 30 days." "$out"
+out=$(LJ_SITE_MESSAGE="Scratch is purged after 30 days." FAKE_LOG_CONTENT="VS Code session ready on node007\n" "${SCRIPT}" --vscode 2>&1)
+expect "site message is shown for VS Code" "Scratch is purged after 30 days." "$out"
 
 echo
 echo "${PASS} passed, ${FAIL} failed"

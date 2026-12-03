@@ -39,10 +39,21 @@
 # Where launcher-mode job logs go. Default: ~/.local/state/launch_jupyter
 # LJ_LOG_DIR="$HOME/.local/state/launch_jupyter"
 
-# Stop Jupyter, which ends the job, after this many minutes with no activity
-# (idle kernels and terminals are culled first). 0 turns it off. Users can
-# override with -i/--idle-timeout. Not used in --vscode mode. Default: 0 (off)
+# Launcher logs older than this many days are deleted at the next launch
+# (they hold the tokens and passwords of old sessions). 0 keeps them all.
+# Default: 30
+# LJ_LOG_KEEP_DAYS=30
+
+# End the job after this many minutes with no activity. 0 turns it off; users
+# can override with -i/--idle-timeout. Default: 0 (off)
+#   Jupyter:      idle kernels and terminals are culled, then the server stops
+#   code-server:  its own idle timeout
+#   --vscode:     no VS Code server has been running on the node
 # LJ_IDLE_TIMEOUT=0
+
+# A note printed with the connection details, e.g. site rules or where to get
+# help. May span several lines. Default: none
+# LJ_SITE_MESSAGE='Scratch is purged after 30 days. Help: help@example.org'
 
 # Seconds to wait for Jupyter to start before giving up waiting (the job is
 # left running). Default: 600

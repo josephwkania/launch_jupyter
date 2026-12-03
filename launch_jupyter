@@ -510,6 +510,12 @@ job_main() {
         fi
     fi
 
+    # Keep the launcher's settings out of the session's environment: a
+    # launch_jupyter or sbatch run from a terminal inside the session would
+    # otherwise inherit this session's mode, module and idle timeout.
+    export -n LJ_FROM_LAUNCHER LJ_SCRIPT_DIR LJ_MODE LJ_MODULE LJ_MODULEPATH \
+        LJ_LOGIN_HOST LJ_SSH_HOST_PATTERN LJ_IDLE_TIMEOUT LJ_SITE_MESSAGE
+
     # A whole number of minutes, 0 (off) if unset or not a number.
     [[ "${LJ_IDLE_TIMEOUT:-}" =~ ^[0-9]+$ ]] || LJ_IDLE_TIMEOUT=0
     LJ_IDLE_TIMEOUT=$(( 10#${LJ_IDLE_TIMEOUT} ))
@@ -798,7 +804,9 @@ launcher_main() {
 
     local existing
     existing=$(my_sessions | cut -d'|' -f1 | paste -sd' ')
-    if [[ -n "${existing}" ]]; then
+    if [[ "${existing}" == *" "* ]]; then
+        echo "Note: you already have sessions running (jobs ${existing}); see ${PROG} --list."
+    elif [[ -n "${existing}" ]]; then
         echo "Note: you already have a session running (job ${existing}); see ${PROG} --list."
     fi
 

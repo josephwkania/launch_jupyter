@@ -79,6 +79,7 @@ EOF
 cat >"${FAKE}/jupyter-lab" <<'EOF'
 #!/bin/bash
 echo "$@" >"${FAKE_STATE}/jupyter_args"
+env | grep '^LJ_' >"${FAKE_STATE}/jupyter_env"
 port=""
 for a in "$@"; do case "$a" in --port=*) port="${a#--port=}" ;; esac; done
 echo "[I ServerApp] http://127.0.0.1:${port}/lab?token=abc123def456"
@@ -89,6 +90,7 @@ EOF
 cat >"${FAKE}/code-server" <<'EOF'
 #!/bin/bash
 echo "$@" >"${FAKE_STATE}/code_server_args"
+env | grep '^LJ_' >"${FAKE_STATE}/code_server_env"
 conf=""
 while [[ $# -gt 0 ]]; do
     case "$1" in --config) conf="$2"; shift 2 ;; *) shift ;; esac
@@ -567,6 +569,19 @@ SLURM_JOB_ID=12345 LJ_FROM_LAUNCHER=1 LJ_MODE=code-server LJ_MODULE='' LJ_MODULE
     "${SCRIPT}" --job >/dev/null 2>&1
 expect "1 minute becomes 61 s (code-server needs more than 60)" "--idle-timeout-seconds 61" "$(cat "${FAKE_STATE}/code_server_args")"
 
+echo "== job mode: the launcher's settings stay out of the session"
+# A terminal inside the session must not inherit them, or a launch from it
+# would pick up this session's mode, module and idle timeout.
+SLURM_JOB_ID=12345 LJ_FROM_LAUNCHER=1 LJ_MODE=jupyter LJ_MODULE='' LJ_MODULEPATH='' LJ_LOGIN_HOST=x \
+    LJ_IDLE_TIMEOUT=30 LJ_SCRIPT_DIR=/opt/lj FAKE_STDOUT="${JOBLOG}" "${SCRIPT}" --job >/dev/null 2>&1
+leaked=$(grep -E '^LJ_(FROM_LAUNCHER|MODE|MODULE|IDLE_TIMEOUT|SCRIPT_DIR|LOGIN_HOST)=' "${FAKE_STATE}/jupyter_env" | paste -sd' ')
+check "Jupyter does not inherit the launcher's settings (got '${leaked}')" -z "${leaked}"
+expect "the idle timeout was still applied" "shutdown_no_activity_timeout=1800" "$(cat "${FAKE_STATE}/jupyter_args")"
+SLURM_JOB_ID=12345 LJ_FROM_LAUNCHER=1 LJ_MODE=code-server LJ_MODULE='' LJ_MODULEPATH='' LJ_LOGIN_HOST=x \
+    LJ_IDLE_TIMEOUT=30 FAKE_STDOUT="${JOBLOG}" TMPDIR="${WORK}" "${SCRIPT}" --job >/dev/null 2>&1
+leaked=$(grep -E '^LJ_(FROM_LAUNCHER|MODE|MODULE|IDLE_TIMEOUT|SCRIPT_DIR|LOGIN_HOST)=' "${FAKE_STATE}/code_server_env" | paste -sd' ')
+check "code-server does not inherit the launcher's settings (got '${leaked}')" -z "${leaked}"
+
 echo "== launcher: numbers are checked before submitting"
 export FAKE_LOG_CONTENT="${ready_log}" FAKE_SQUEUE="RUNNING|None"
 for bad in "-w 5m" "-w abc" "-c lots" "-i soon"; do
@@ -588,6 +603,8 @@ expect "--list ignores an untagged job" "No running sessions" "$out"
 echo "== launcher: says when a session is already running"
 out=$(FAKE_SQUEUE="12300|launch_jupyter:jupyter|RUNNING|node001|1:00:00|N/A|8|64G|jupyter" "${SCRIPT}" 2>&1)
 expect "notes the running session" "Note: you already have a session running (job 12300); see launch_jupyter --list." "$out"
+out=$(FAKE_SQUEUE="12300|launch_jupyter:jupyter|RUNNING|node001|1:00:00|N/A|8|64G|jupyter\n12301|launch_jupyter:vscode|RUNNING|node001|1:00:00|N/A|8|64G|jupyter" "${SCRIPT}" 2>&1)
+expect "notes several running sessions" "Note: you already have sessions running (jobs 12300 12301); see launch_jupyter --list." "$out"
 out=$("${SCRIPT}" 2>&1)
 if [[ "$out" != *"already have a session"* ]]; then pass "no note when nothing is running"
 else fail "noted a session though none is running" "$out"; fi

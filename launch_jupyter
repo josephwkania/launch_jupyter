@@ -26,7 +26,7 @@
 
 set -euo pipefail
 
-LJ_VERSION="1.5.0"
+LJ_VERSION="1.5.1"
 PROG="launch_jupyter"
 
 die() {
@@ -315,6 +315,13 @@ stop_vscode_server() {
     # connected to it. If another of this user's vscode jobs is still running
     # on this node, its session is using that server: leave it for that job
     # to stop when it ends.
+    #
+    # Considered and rejected: leaving the server whenever the user has any
+    # other job on the node (to spare a VS Code session reached through, say,
+    # an salloc). A batch job on the node would then keep the server alive
+    # with nothing to stop it later, outside any job. Counting only vscode
+    # jobs means some job always cleans up; the README tells users to
+    # connect through a --vscode job.
     local others
     others=$(squeue -h -u "$(id -un)" -w "$(hostname -s)" -t RUNNING -o '%i|%k' 2>/dev/null \
         | awk -F'|' -v me="${SLURM_JOB_ID:-}" '$2 == "launch_jupyter:vscode" && $1 != me {print $1}' \
@@ -558,6 +565,12 @@ job_main() {
             --ServerApp.shutdown_no_activity_timeout="${secs}"
         )
     fi
+
+    # If the environment has jupyter-vscode-proxy (a code-server card in the
+    # Jupyter launcher), make it reach code-server over a private Unix socket.
+    # Its default is a 127.0.0.1 port with no password, open to anyone on
+    # the node. Harmless when the package is not installed.
+    export JUPYTER_VSCODE_PROXY_USE_SOCKET=true
 
     exec jupyter-lab --no-browser --ip=127.0.0.1 --port="${port}" \
         ${idle_args[@]+"${idle_args[@]}"}

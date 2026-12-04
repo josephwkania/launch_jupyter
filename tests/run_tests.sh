@@ -79,6 +79,7 @@ EOF
 cat >"${FAKE}/jupyter-lab" <<'EOF'
 #!/bin/bash
 echo "$@" >"${FAKE_STATE}/jupyter_args"
+echo "${JUPYTER_VSCODE_PROXY_USE_SOCKET:-unset}" >"${FAKE_STATE}/jupyter_proxy_socket"
 env | grep '^LJ_' >"${FAKE_STATE}/jupyter_env"
 port=""
 for a in "$@"; do case "$a" in --port=*) port="${a#--port=}" ;; esac; done
@@ -468,6 +469,7 @@ SLURM_JOB_ID=12345 LJ_FROM_LAUNCHER=1 LJ_MODULE='' LJ_MODULEPATH='' LJ_LOGIN_HOS
 jargs=$(cat "${FAKE_STATE}/jupyter_args")
 expect "idle timeout sets server shutdown (1800 s)" "--ServerApp.shutdown_no_activity_timeout=1800" "$jargs"
 expect "idle timeout culls kernels" "--MappingKernelManager.cull_idle_timeout=1800" "$jargs"
+check "a code-server card would use a private socket" "$(cat "${FAKE_STATE}/jupyter_proxy_socket")" = true
 
 echo "== job mode: VS Code cleanup stops only VS Code server processes"
 fakeserver_dir="${WORK}/home/.vscode-server/cli/servers/Stable-x/server"
@@ -522,6 +524,24 @@ if kill -0 "${vs_pid}" 2>/dev/null; then pass "VS Code server left running for t
 else fail "VS Code server stopped although another vscode job uses it" "$(cat "${WORK}/vscode_job.out")"; fi
 expect "says which job it was left for" "left the VS Code server on" "$(cat "${WORK}/vscode_job.out")"
 expect "names the other job" "vscode job(s) 12399." "$(cat "${WORK}/vscode_job.out")"
+
+echo "== job mode: VS Code cleanup does not wait for jobs of other kinds"
+# shellcheck disable=SC2016  # $1 is expanded by the stand-in bash, not here
+"${fakeserver_dir}/node" -c 'read -r -t 300 _ <>"$1"' fake-server "${fifo}" &
+vs_pid=$!
+sleep 0.5
+# squeue lists this job and a job that is not a vscode job (12400) on the
+# same node: nothing would stop the server later, so this job does.
+FAKE_SQUEUE="12345|launch_jupyter:vscode\n12400|(null)" SLURM_JOB_ID=12345 LJ_FROM_LAUNCHER=1 LJ_MODE=vscode LJ_LOGIN_HOST=x \
+    FAKE_STDOUT="${JOBLOG}" "${SCRIPT}" --job >"${WORK}/vscode_job.out" 2>&1 &
+job_pid=$!
+for _ in $(seq 1 50); do grep -q "session ready" "${WORK}/vscode_job.out" && break; sleep 0.1; done
+kill -TERM "${job_pid}"
+wait "${job_pid}" 2>/dev/null
+sleep 0.5
+if readlink "/proc/${vs_pid}/exe" >/dev/null 2>&1; then
+    fail "VS Code server left running beside a job that will not stop it" "$(cat "${WORK}/vscode_job.out")"; kill "${vs_pid}"
+else pass "VS Code server stopped although a job of another kind is on the node"; fi
 
 echo "== job mode: VS Code cleanup also stops what the server started"
 # The stand-in server starts a child (a sleep, as a kernel or a terminal

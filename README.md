@@ -124,7 +124,9 @@ Delete old versions under `~/.vscode-server/cli/servers/` to free space.
 When the job ends, your VS Code server on that node and everything started
 from it (terminals, kernels, running scripts) is stopped, so save first. If
 another of your `--vscode` jobs is still running on the same node, the server
-is left for that job. Without
+is left for that job. Connect VS Code only through a `--vscode` job: a
+session reached through any other job on that node is stopped too when a
+`--vscode` job there ends. Without
 [`pam_slurm_adopt`](https://slurm.schedmd.com/pam_slurm_adopt.html) the SSH
 session is outside the job's resource limits; with it, Slurm enforces them.
 
@@ -147,6 +149,14 @@ Extensions come from [Open VSX](https://open-vsx.org), not Microsoft's
 marketplace, so some (e.g. Pylance, the Remote extensions) are not available.
 Use `--vscode` if you need your desktop VS Code and its extensions.
 
+**As a card inside Jupyter.** If the Jupyter environment has
+`jupyter-vscode-proxy` (see Installation), JupyterLab's launcher shows a
+**VS Code** card. Clicking it opens code-server in a new browser tab, through
+the same tunnel and inside the same job: no second job and no password
+(Jupyter's token is the login). code-server starts on the first click and
+ends with the Jupyter job. Using it counts as Jupyter activity for
+`-i`/`--idle-timeout`.
+
 ## Installation and configuration
 
 ```bash
@@ -167,6 +177,16 @@ Site defaults go in `config.sh` next to the real script (copy
 `LJ_MODULEPATH`/`LJ_MODULE`, `LJ_SSH_HOST_PATTERN` (VS Code),
 `LJ_CODE_SERVER_MODULE`, `LJ_IDLE_TIMEOUT`, `LJ_LOG_KEEP_DAYS` and
 `LJ_SITE_MESSAGE` (a note shown with the connection details).
+
+For the VS Code card in JupyterLab's launcher (optional), install these in
+the environment Jupyter runs from, a site's shared one or a user's own:
+
+```bash
+conda install -c conda-forge code-server jupyter-server-proxy jupyter-vscode-proxy
+```
+
+Nothing needs configuring: Jupyter jobs already tell the card to reach
+code-server over a private Unix socket (see Security).
 
 Requires bash 4+, Slurm (`sbatch`, `squeue`, `scontrol`), JupyterLab in the
 user's environment or a module, and `shuf` (and optionally `ss`) on nodes.
@@ -190,7 +210,10 @@ reachable only through your tunnel. Other users on the node can reach
 readable only by you, in a directory only you can open, and logs older than
 30 days are deleted. code-server likewise listens only on `127.0.0.1`, with
 a random password, from a private config file that overrides any of your own
-code-server settings.
+code-server settings. If your Jupyter environment has
+[`jupyter-vscode-proxy`](https://github.com/jupyterhub/jupyter-vscode-proxy)
+(a code-server card in the Jupyter launcher), Jupyter jobs make it use a
+private Unix socket; its default is a local port with no password.
 
 ## Development
 

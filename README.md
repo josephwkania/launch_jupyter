@@ -124,7 +124,9 @@ Delete old versions under `~/.vscode-server/cli/servers/` to free space.
 When the job ends, your VS Code server on that node and everything started
 from it (terminals, kernels, running scripts) is stopped, so save first. If
 another of your `--vscode` jobs is still running on the same node, the server
-is left for that job. Without
+is left for that job. Connect VS Code only through a `--vscode` job: a
+session reached through any other job on that node is stopped too when a
+`--vscode` job there ends. Without
 [`pam_slurm_adopt`](https://slurm.schedmd.com/pam_slurm_adopt.html) the SSH
 session is outside the job's resource limits; with it, Slurm enforces them.
 
@@ -190,7 +192,10 @@ reachable only through your tunnel. Other users on the node can reach
 readable only by you, in a directory only you can open, and logs older than
 30 days are deleted. code-server likewise listens only on `127.0.0.1`, with
 a random password, from a private config file that overrides any of your own
-code-server settings.
+code-server settings. If your Jupyter environment has
+[`jupyter-vscode-proxy`](https://github.com/jupyterhub/jupyter-vscode-proxy)
+(a code-server card in the Jupyter launcher), Jupyter jobs make it use a
+private Unix socket; its default is a local port with no password.
 
 ## Development
 

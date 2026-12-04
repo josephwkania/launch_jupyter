@@ -149,6 +149,14 @@ Extensions come from [Open VSX](https://open-vsx.org), not Microsoft's
 marketplace, so some (e.g. Pylance, the Remote extensions) are not available.
 Use `--vscode` if you need your desktop VS Code and its extensions.
 
+**As a card inside Jupyter.** If the Jupyter environment has
+`jupyter-vscode-proxy` (see Installation), JupyterLab's launcher shows a
+**VS Code** card. Clicking it opens code-server in a new browser tab, through
+the same tunnel and inside the same job: no second job and no password
+(Jupyter's token is the login). code-server starts on the first click and
+ends with the Jupyter job. Using it counts as Jupyter activity for
+`-i`/`--idle-timeout`.
+
 ## Installation and configuration
 
 ```bash
@@ -169,6 +177,16 @@ Site defaults go in `config.sh` next to the real script (copy
 `LJ_MODULEPATH`/`LJ_MODULE`, `LJ_SSH_HOST_PATTERN` (VS Code),
 `LJ_CODE_SERVER_MODULE`, `LJ_IDLE_TIMEOUT`, `LJ_LOG_KEEP_DAYS` and
 `LJ_SITE_MESSAGE` (a note shown with the connection details).
+
+For the VS Code card in JupyterLab's launcher (optional), install these in
+the environment Jupyter runs from, a site's shared one or a user's own:
+
+```bash
+conda install -c conda-forge code-server jupyter-server-proxy jupyter-vscode-proxy
+```
+
+Nothing needs configuring: Jupyter jobs already tell the card to reach
+code-server over a private Unix socket (see Security).
 
 Requires bash 4+, Slurm (`sbatch`, `squeue`, `scontrol`), JupyterLab in the
 user's environment or a module, and `shuf` (and optionally `ss`) on nodes.

@@ -1,0 +1,7 @@
+#!/bin/bash
+# launch_vscode - shortcut for 'launch_jupyter --vscode': hold a Slurm compute
+# node for a VS Code Remote-SSH session. Options are passed through, e.g.
+#   launch_vscode -t 4:00:00
+# Runs the launch_jupyter next to this file (following symlinks), so both
+# always come from the same install.
+exec "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/launch_jupyter" --vscode "$@"

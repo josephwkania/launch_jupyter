@@ -21,7 +21,7 @@ jobs:
       - name: shellcheck
         run: |
           shellcheck --version
-          shellcheck launch_jupyter config.example.sh tests/run_tests.sh
+          shellcheck launch_jupyter launch_vscode launch_code_server config.example.sh tests/run_tests.sh
 
   test:
     name: tests (${{ matrix.name }})
